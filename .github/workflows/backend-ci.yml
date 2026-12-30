@@ -17,3 +17,14 @@ jobs:
       - name: Lint PHP sources
         run: |
           find api backend/php -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Build storefront and admin
+        run: npm run build
