@@ -6,6 +6,7 @@ on:
     paths:
       - "backend/php/**"
       - "backend/database/**"
+      - "js/**"
       - "config.example.php"
       - ".github/workflows/php-backend.yml"
   pull_request:
