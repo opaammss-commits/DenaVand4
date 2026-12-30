@@ -101,13 +101,21 @@ final class ZibalAdapter extends AbstractStubAdapter
         ]);
         if(!$response['ok'])return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>$response['code'],'errorMessage'=>$response['message']];
         $data=$response['data'];$result=(int)($data['result']??0);
-        if($result!==100) {
-            $status=in_array($result,[202,203,205],true)?'failed':'failed';
-            return ['verified'=>false,'status'=>$status,'gatewayStatusCode'=>(string)$result,'errorMessage'=>$this->safeMessage($data['message']??'تأیید پرداخت توسط زیبال انجام نشد.'),'sanitizedMeta'=>['result'=>$result]];
+        if($result===201){
+            // Zibal omits amount/reference on an already-verified response; reconcile via its inquiry endpoint.
+            $inquiry=$this->postJson(self::API_BASE.'/inquiry',['merchant'=>trim((string)$credentials['merchant_id']),'trackId'=>(int)$trackId]);
+            if(!$inquiry['ok'])return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INQUIRY_'.$inquiry['code'],'errorMessage'=>'تراکنش قبلاً تأیید شده؛ استعلام تکمیلی زیبال ناموفق بود.'];
+            $data=$inquiry['data'];
+            if((int)($data['result']??0)!==100)return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INQUIRY_'.(string)($data['result']??0),'errorMessage'=>'استعلام تراکنش قبلاً تأییدشده ناموفق بود.'];
+            if((int)($data['status']??0)!==1)return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INQUIRY_NOT_PAID','errorMessage'=>'استعلام زیبال وضعیت پرداخت تأییدشده را نشان نمی‌دهد.'];
+            $inquiryOrder=trim((string)($data['orderId']??''));if($inquiryOrder!==''&&!hash_equals((string)($transaction['order_id']??''),$inquiryOrder))return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INQUIRY_ORDER_MISMATCH','errorMessage'=>'شناسه سفارش در استعلام زیبال مطابقت ندارد.'];
+        }elseif($result!==100){
+            return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>(string)$result,'errorMessage'=>$this->safeMessage($data['message']??'تأیید پرداخت توسط زیبال انجام نشد.'),'sanitizedMeta'=>['result'=>$result]];
         }
         $amount=(int)($data['amount']??0);
         $reference=trim((string)($data['refNumber']??$data['referenceId']??''));
-        if($amount<1||$reference==='')return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INCOMPLETE_VERIFY_RESPONSE','errorMessage'=>'پاسخ تأیید زیبال فاقد مبلغ یا شماره مرجع معتبر است.'];
+        if($amount<1||$reference==='')return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INCOMPLETE_VERIFY_RESPONSE','errorMessage'=>'پاسخ تأیید یا استعلام زیبال فاقد مبلغ یا شماره مرجع معتبر است.'];
+        $responseOrder=trim((string)($data['orderId']??''));if($responseOrder!==''&&!hash_equals((string)($transaction['order_id']??''),$responseOrder))return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'ORDER_ID_MISMATCH','errorMessage'=>'شناسه سفارش در پاسخ زیبال مطابقت ندارد.'];
         $card=trim((string)($data['cardNumber']??$data['cardPan']??''));
         return [
             'verified'=>true,
