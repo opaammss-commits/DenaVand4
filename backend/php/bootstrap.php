@@ -88,6 +88,7 @@ $router->add('PUT', '/api/admin/catalog/categories/{id}', static fn (array $p) =
 $router->add('DELETE', '/api/admin/catalog/categories/{id}', static fn (array $p) => $catalogController->adminDeleteCategory($p['id']));
 $router->add('POST', '/api/admin/catalog/media', static fn () => $mediaController->uploadProductImage());
 
+$router->add('GET', '/api/checkout/settings', static fn () => $orderController->publicCheckoutSettings());
 $router->add('POST', '/api/checkout/orders', static fn () => $orderController->checkout());
 $router->add('GET', '/api/account/orders', static fn () => $orderController->customerOrders());
 $router->add('GET', '/api/admin/orders', static fn () => $orderController->adminOrders());
@@ -98,7 +99,7 @@ $router->add('GET', '/api/admin/settings/checkout', static fn () => $orderContro
 $router->add('PUT', '/api/admin/settings/checkout', static fn () => $orderController->adminSaveCheckoutSettings());
 $router->add('GET', '/api/admin/discount-campaigns', static fn () => $orderController->adminDiscountCampaigns());
 $router->add('POST', '/api/admin/discount-campaigns', static fn () => $orderController->adminSaveDiscountCampaign());
-$router->add('PUT', '/api/admin/discount-campaigns/{id}', static fn (array $p) => $orderController->adminSaveDiscountCampaign());
+$router->add('PUT', '/api/admin/discount-campaigns/{id}', static fn (array $p) => $orderController->adminUpdateDiscountCampaign($p['id']));
 $router->add('DELETE', '/api/admin/discount-campaigns/{id}', static fn (array $p) => $orderController->adminDeleteDiscountCampaign($p['id']));
 $router->add('GET', '/api/admin/discount-settings', static fn () => $orderController->adminDiscountSettings());
 $router->add('PUT', '/api/admin/discount-settings', static fn () => $orderController->adminSaveDiscountSettings());
