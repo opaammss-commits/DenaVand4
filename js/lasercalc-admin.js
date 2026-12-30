@@ -488,7 +488,7 @@ export function renderLaserCalcAdminSection(el, { openAdminModal, closeAdminModa
             <td><strong>${escapeHTML(a.entityRef)}</strong><small class="text-muted" style="display:block;">${a.entityKind==='product'?'محصول':'متریال'}</small></td>
             <td class="tabular">${a.quantityDelta>0?'+':''}${toPersianDigits(a.quantityDelta)} ${escapeHTML(a.unit)}</td>
             <td>${escapeHTML(a.reason)}</td><td>${escapeHTML(a.deviceName||String(a.deviceId))}</td><td class="tabular">${escapeHTML(fmtDate(a.createdAt))}</td>
-            <td>${owner?`<div style="display:flex;gap:.35rem;flex-wrap:wrap;">${a.entityKind==='product'?'<button type="button" class="btn btn-primary btn-sm" data-lc-inventory-review="'+a.id+':apply">اعمال</button>':''}<button type="button" class="btn btn-secondary btn-sm" data-lc-inventory-review="${a.id}:reject">رد</button></div>`:'فقط مشاهده'}</td>
+            <td>${owner?`<div style="display:flex;gap:.35rem;flex-wrap:wrap;">${a.entityKind==='product'?`<button type="button" class="btn btn-primary btn-sm" data-lc-inventory-review="${a.id}:apply">اعمال</button>`:''}<button type="button" class="btn btn-secondary btn-sm" data-lc-inventory-review="${a.id}:reject">رد</button></div>`:'فقط مشاهده'}</td>
           </tr>`).join('')}</tbody></table></div>
         ` : '<div class="lc-empty">درخواست معلقی برای تغییر موجودی وجود ندارد.</div>'}
       </div>`;
