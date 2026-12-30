@@ -64,6 +64,17 @@ $search = $catalog->listProducts(['q' => 'ویرایش‌شده', 'limit' => 10]
 if ($search['total'] !== 1 || $search['items'][0]['id'] !== $product['id']) {
     throw new RuntimeException('Catalog search/filter failed.');
 }
+$filtered = $catalog->listProducts([
+    'material' => 'walnut',
+    'collection' => 'pick',
+    'maxPrice' => 1300000,
+    'available' => true,
+    'customizable' => true,
+    'sort' => 'price-asc',
+]);
+if ($filtered['total'] !== 1 || $filtered['items'][0]['id'] !== $product['id']) {
+    throw new RuntimeException('Catalog material/collection/price/availability filters failed.');
+}
 
 $category = $catalog->createCategory([
     'slug' => 'integration-category',
