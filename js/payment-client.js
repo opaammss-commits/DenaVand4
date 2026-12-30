@@ -321,10 +321,14 @@ export async function initiateCheckoutPayment(payload) {
     body: JSON.stringify({ ...payload, paymentIdempotencyKey })
   });
   if (!res.ok) {
+    if (res.data?.pending === true && res.data?.statusToken && res.data?.orderId) {
+      try { sessionStorage.setItem(`denavand_payment_status_${res.data.orderId}`, String(res.data.statusToken)); } catch {}
+      return { ...res, pending: true, orderId: String(res.data.orderId), transactionId: res.data.transactionId || null, message: res.data.message || 'وضعیت پرداخت در حال بررسی است.' };
+    }
     if (res.backendUnavailable) {
       return {
         ...res,
-        message: 'سرویس پرداخت سرور (POST /api/checkout/payment) هنوز متصل نیست. برای حفظ امنیت، هیچ پرداختی شبیه‌سازی نشد.'
+        message: 'سرویس پرداخت سرور در دسترس نیست. برای حفظ امنیت، هیچ پرداختی شبیه‌سازی نشد.'
       };
     }
     return res;
