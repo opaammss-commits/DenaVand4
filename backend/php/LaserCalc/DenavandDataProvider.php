@@ -34,7 +34,7 @@ final class DenavandDataProvider
         $cursorData=$this->decodeCursor($cursor);$limit=max(1,min(100,$limit));
         $where="o.payment_status='paid' AND o.status IN ('paid','processing','ready_to_ship','shipped')";$params=[];
         if($cursorData){$where.=' AND (o.created_at>? OR (o.created_at=? AND o.id>?))';$params=[$cursorData['updatedAt'],$cursorData['updatedAt'],$cursorData['id']];}
-        $q=$this->pdo->prepare("SELECT o.id,o.customer_id,o.customer_name,o.customer_mobile,o.city,o.province,o.status,o.note,o.created_at,o.updated_at FROM orders o WHERE $where ORDER BY o.created_at ASC,o.id ASC LIMIT ?");
+        $q=$this->pdo->prepare("SELECT o.id,o.customer_id,o.customer_name,o.customer_mobile,o.city,o.province,o.status,o.customer_note,o.created_at,o.updated_at FROM orders o WHERE $where ORDER BY o.created_at ASC,o.id ASC LIMIT ?");
         foreach($params as $i=>$v)$q->bindValue($i+1,$v);$q->bindValue(count($params)+1,$limit+1,PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll(PDO::FETCH_ASSOC);
         $hasMore=count($rows)>$limit;if($hasMore)array_pop($rows);
         $items=[];
@@ -43,7 +43,7 @@ final class DenavandDataProvider
             $orderItems=array_map(static function($item){$variant=json_decode((string)$item['variant_json'],true)?:[];return ['productId'=>(string)$item['product_id'],'productCode'=>(string)$item['product_code'],'title'=>(string)$item['product_title'],'quantity'=>(int)$item['quantity'],'variant'=>['color'=>$variant['color']??null,'size'=>$variant['size']??null,'customText'=>$variant['customText']??null]];},$iq->fetchAll(PDO::FETCH_ASSOC));
             $items[]=[
                 'id'=>(string)$row['id'],'customer'=>['id'=>(string)$row['customer_id'],'fullName'=>(string)$row['customer_name'],'phone'=>(string)$row['customer_mobile'],'city'=>(string)$row['city'],'province'=>(string)$row['province']],
-                'status'=>(string)$row['status'],'items'=>$orderItems,'note'=>(string)($row['note']??''),'createdAt'=>$row['created_at'],'updatedAt'=>$row['updated_at'],
+                'status'=>(string)$row['status'],'items'=>$orderItems,'note'=>(string)($row['customer_note']??''),'createdAt'=>$row['created_at'],'updatedAt'=>$row['updated_at'],
             ];
         }
         return ['items'=>$items,'nextCursor'=>$hasMore&&$rows?$this->encodeCursor((string)end($rows)['created_at'],(string)end($rows)['id']):null];
