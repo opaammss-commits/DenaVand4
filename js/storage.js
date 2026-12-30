@@ -65,6 +65,7 @@ const KEYS = {
   ACCOUNT: 'denavand_demo_account'
 };
 
+let orderCache = [];
 let discountCampaignCache = [];
 let discountSettingsCache = { ...DEFAULT_DISCOUNT_SETTINGS };
 let discountUsageLogCache = [];
@@ -266,9 +267,9 @@ export const Store = {
   },
   clearSearchHistory: () => writeJSON(KEYS.SEARCH_HISTORY, []),
 
-  // Orders & Coupons (Demo)
-  getOrders: () => readJSON(KEYS.ORDERS, DEMO_ORDERS),
-  setOrders: (orders) => writeJSON(KEYS.ORDERS, orders),
+  // Orders are populated only from authenticated server APIs; no demo LocalStorage source of truth.
+  getOrders: () => structuredClone(orderCache),
+  setOrders: (orders) => { orderCache = structuredClone(Array.isArray(orders) ? orders : []); return true; },
   getCoupons: () => readJSON(KEYS.COUPONS, DEMO_COUPONS),
   setCoupons: (coupons) => writeJSON(KEYS.COUPONS, coupons),
 
