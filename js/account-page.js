@@ -6,6 +6,8 @@
 import { Store } from './storage.js';
 import { escapeHTML, formatToman, renderMedia, showToast, toEnglishDigits, toPersianDigits } from './utils.js';
 import { getWishlist, toggleWishlist } from './wishlist.js';
+import { getAuthSession, restoreServerSession, loginWithMobilePassword, registerWithMobilePassword, logoutSession, requestPhoneVerificationOtp, resetPasswordWithOtp } from './auth-client.js';
+import { fetchCustomerOrders, fetchCustomerProfile, updateCustomerProfile, createCustomerAddress, deleteCustomerAddress } from './orders-client.js';
 
 export function initAccountPage() {
   const root = document.getElementById('account-root');
@@ -13,17 +15,31 @@ export function initAccountPage() {
 
   let activeTab = 'profile';
   let authMode = 'login';
+  let authReady = false;
+  let accountProfile = null;
+  let customerOrders = [];
+
+  async function loadAccountData() {
+    const [profileRes, ordersRes] = await Promise.all([fetchCustomerProfile(), fetchCustomerOrders({ limit: 100 })]);
+    if (!profileRes.ok || !profileRes.profile) throw new Error(profileRes.message || 'دریافت اطلاعات حساب ناموفق بود.');
+    accountProfile = profileRes.profile;
+    customerOrders = ordersRes.ok ? ordersRes.items : [];
+  }
 
   function render() {
-    const acc = Store.getAccount();
-    const orders = Store.getOrders();
+    if (!authReady) {
+      root.innerHTML = '<div class="panel text-muted">در حال بررسی نشست امن حساب کاربری...</div>';
+      return;
+    }
+    const acc = accountProfile ? { loggedIn: true, id: accountProfile.id, name: accountProfile.name, phone: accountProfile.mobile, email: accountProfile.email, addresses: accountProfile.addresses || [] } : { loggedIn: false, name: '', phone: '', email: '', addresses: [] };
+    const orders = customerOrders;
     const products = Store.getProducts();
 
     if (!acc.loggedIn) {
       root.innerHTML = `
         <div class="container-narrow" style="padding-inline:0;max-width:460px;margin-inline:auto;">
           <div class="notice-bar" style="margin-bottom:1.25rem;">
-            نسخه نمایشی رابط کاربری حساب کاربری — احراز هویت واقعی پس از اتصال به بک‌اند PHP/MySQL فعال می‌شود.
+            ورود و ثبت‌نام با شماره موبایل و رمز عبور انجام می‌شود. اطلاعات حساب و سفارش‌ها فقط پس از تأیید سرور نمایش داده می‌شوند.
           </div>
           <div class="panel">
             <div class="filter-tabs" style="margin-bottom:1.25rem;">
@@ -35,15 +51,15 @@ export function initAccountPage() {
             ${authMode === 'login' ? `
               <form id="auth-login-form" style="display:flex;flex-direction:column;gap:1rem;" novalidate>
                 <div class="field">
-                  <label for="login-email">ایمیل یا شماره موبایل</label>
-                  <input id="login-email" class="input" value="${escapeHTML(acc.email)}" required />
+                  <label for="login-mobile">شماره موبایل</label>
+                  <input id="login-mobile" class="input mono" inputmode="numeric" autocomplete="tel" placeholder="09123456789" required />
                 </div>
                 <div class="field">
                   <label for="login-pass">رمز عبور</label>
                   <input id="login-pass" type="password" class="input" placeholder="حداقل ۶ کاراکتر" required />
                 </div>
                 <span class="field-error" id="auth-err"></span>
-                <button type="submit" class="btn btn-primary btn-block">ورود به حساب نمونه</button>
+                <button type="submit" class="btn btn-primary btn-block">ورود امن به حساب</button>
               </form>` : ''}
 
             ${authMode === 'register' ? `
@@ -57,20 +73,24 @@ export function initAccountPage() {
                   <input id="reg-phone" class="input mono" placeholder="09123456789" required />
                 </div>
                 <div class="field">
-                  <label for="reg-email">ایمیل</label>
-                  <input id="reg-email" type="email" class="input" placeholder="name@example.ir" required />
+                  <label for="reg-password">رمز عبور</label>
+                  <input id="reg-password" type="password" class="input" autocomplete="new-password" required />
+                </div>
+                <div class="field">
+                  <label for="reg-otp">کد تأیید پیامکی</label>
+                  <input id="reg-otp" class="input mono" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required />
+                  <button type="button" class="btn btn-ghost btn-sm" id="reg-send-otp">ارسال کد تأیید</button>
                 </div>
                 <span class="field-error" id="auth-err"></span>
-                <button type="submit" class="btn btn-primary btn-block">ایجاد حساب نمونه</button>
+                <button type="submit" class="btn btn-primary btn-block">ایجاد حساب کاربری</button>
               </form>` : ''}
 
             ${authMode === 'recover' ? `
               <form id="auth-rec-form" style="display:flex;flex-direction:column;gap:1rem;">
-                <div class="field">
-                  <label for="rec-email">ایمیل ثبت‌شده</label>
-                  <input id="rec-email" type="email" class="input" placeholder="name@example.ir" required />
-                </div>
-                <button type="submit" class="btn btn-primary btn-block">ارسال لینک بازیابی (نمایشی)</button>
+                <div class="field"><label for="rec-mobile">شماره موبایل</label><input id="rec-mobile" class="input mono" inputmode="numeric" required /></div>
+                <div class="field"><label for="rec-otp">کد پیامکی</label><input id="rec-otp" class="input mono" inputmode="numeric" maxlength="6" required /><button type="button" class="btn btn-ghost btn-sm" id="rec-send-otp">ارسال کد بازیابی</button></div>
+                <div class="field"><label for="rec-password">رمز عبور جدید</label><input id="rec-password" type="password" class="input" required /></div>
+                <button type="submit" class="btn btn-primary btn-block">ثبت رمز عبور جدید</button>
               </form>` : ''}
           </div>
         </div>`;
@@ -79,35 +99,72 @@ export function initAccountPage() {
         b.addEventListener('click', () => { authMode = b.dataset.authMode; render(); })
       );
 
-      root.querySelector('#auth-login-form')?.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const pass = document.getElementById('login-pass').value;
-        if (pass.length < 4) {
-          document.getElementById('auth-err').textContent = 'رمز عبور باید حداقل ۴ کاراکتر باشد.';
+      root.querySelector('#auth-login-form')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const mobile = toEnglishDigits(document.getElementById('login-mobile').value.trim());
+        const password = document.getElementById('login-pass').value;
+        const error = document.getElementById('auth-err');
+        const result = await loginWithMobilePassword({ mobile, password });
+        if (!result.ok) { error.textContent = result.message || 'ورود انجام نشد.'; return; }
+        if (result.requiresSmsOtp || result.user?.role !== 'customer') {
+          await logoutSession();
+          error.textContent = 'این صفحه فقط برای حساب مشتریان است.';
           return;
         }
-        Store.setAccount({ ...acc, loggedIn: true });
-        showToast('وارد محیط نمایشی حساب کاربری شدید.', 'success');
-        render();
+        try { await loadAccountData(); authReady = true; showToast('با موفقیت وارد حساب شدید.', 'success'); render(); }
+        catch (loadError) { error.textContent = loadError.message || 'دریافت اطلاعات حساب ناموفق بود.'; }
       });
 
-      root.querySelector('#auth-reg-form')?.addEventListener('submit', (e) => {
-        e.preventDefault();
+      root.querySelector('#reg-send-otp')?.addEventListener('click', async () => {
+        const mobile = toEnglishDigits(document.getElementById('reg-phone').value.trim());
+        const result = await requestPhoneVerificationOtp(mobile, { purpose: 'register' });
+        showToast(result.message || (result.ok ? 'کد ارسال شد.' : 'ارسال کد ناموفق بود.'), result.ok ? 'success' : 'error');
+      });
+
+      root.querySelector('#auth-reg-form')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
         const name = document.getElementById('reg-name').value.trim();
-        const phone = toEnglishDigits(document.getElementById('reg-phone').value.trim());
-        const email = document.getElementById('reg-email').value.trim();
-        if (name.length < 3 || !/^09\d{9}$/.test(phone) || !email.includes('@')) {
-          document.getElementById('auth-err').textContent = 'لطفاً نام، شماره موبایل معتبر ایران و ایمیل صحیح وارد کنید.';
+        const mobile = toEnglishDigits(document.getElementById('reg-phone').value.trim());
+        const password = document.getElementById('reg-password').value;
+        const otpCode = toEnglishDigits(document.getElementById('reg-otp').value.trim());
+        const error = document.getElementById('auth-err');
+        if (name.length < 3 || !/^09\d{9}$/.test(mobile) || password.length < 8 || !/^\d{6}$/.test(otpCode)) {
+          error.textContent = 'نام، شماره موبایل، رمز حداقل ۸ کاراکتری و کد پیامکی ۶ رقمی را بررسی کنید.';
           return;
         }
-        Store.setAccount({ ...acc, loggedIn: true, name, phone: toPersianDigits(phone), email });
-        showToast('حساب نمونه با موفقیت ایجاد شد.', 'success');
-        render();
+        const result = await registerWithMobilePassword({ mobile, password, otpCode });
+        if (!result.ok || !result.user || !getAuthSession().authenticated) {
+          error.textContent = result.message || 'ثبت‌نام ناموفق بود.';
+          return;
+        }
+        try {
+          const saved = await updateCustomerProfile({ name, email: '' });
+          if (!saved.ok) throw new Error(saved.message || 'ذخیره نام حساب ناموفق بود.');
+          accountProfile = saved.profile;
+          customerOrders = [];
+          authReady = true;
+          showToast('حساب کاربری ایجاد شد.', 'success');
+          render();
+        } catch (saveError) {
+          error.textContent = saveError.message || 'تکمیل اطلاعات حساب ناموفق بود.';
+        }
       });
 
-      root.querySelector('#auth-rec-form')?.addEventListener('submit', (e) => {
-        e.preventDefault();
-        showToast('در نسخه سرور، لینک بازیابی به ایمیل شما ارسال خواهد شد.', 'info');
+      root.querySelector('#rec-send-otp')?.addEventListener('click', async () => {
+        const mobile = toEnglishDigits(document.getElementById('rec-mobile').value.trim());
+        const result = await requestPhoneVerificationOtp(mobile, { purpose: 'reset_password' });
+        showToast(result.message || (result.ok ? 'کد بازیابی ارسال شد.' : 'ارسال کد ناموفق بود.'), result.ok ? 'success' : 'error');
+      });
+
+      root.querySelector('#auth-rec-form')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const mobile = toEnglishDigits(document.getElementById('rec-mobile').value.trim());
+        const otpCode = toEnglishDigits(document.getElementById('rec-otp').value.trim());
+        const newPassword = document.getElementById('rec-password').value;
+        const result = await resetPasswordWithOtp({ mobile, otpCode, newPassword });
+        showToast(result.message || 'بازیابی رمز انجام نشد.', result.ok ? 'success' : 'error');
+        if (result.ok) authMode = 'login';
+        render();
       });
       return;
     }
@@ -132,7 +189,7 @@ export function initAccountPage() {
             <span class="text-muted" style="font-size:0.75rem;">${escapeHTML(acc.email)}</span>
           </div>
           ${tabs.map((t) => `<button type="button" class="account-nav-btn ${t.id === activeTab ? 'active' : ''}" data-acc-tab="${t.id}">${t.label}</button>`).join('')}
-          <button type="button" class="account-nav-btn text-error" id="acc-logout-btn" style="margin-top:0.5rem;border-top:1px solid var(--divider-color);">خروج از حساب نمونه</button>
+          <button type="button" class="account-nav-btn text-error" id="acc-logout-btn" style="margin-top:0.5rem;border-top:1px solid var(--divider-color);">خروج از حساب</button>
         </nav>
 
         <div class="panel">
@@ -140,25 +197,25 @@ export function initAccountPage() {
             <h2 style="font-size:1.2rem;margin-bottom:1rem;">اطلاعات شخصی</h2>
             <form id="profile-form" class="form-grid">
               <div class="field"><label>نام و نام خانوادگی</label><input id="prof-name" class="input" value="${escapeHTML(acc.name)}" /></div>
-              <div class="field"><label>شماره موبایل</label><input id="prof-phone" class="input" value="${escapeHTML(acc.phone)}" /></div>
+              <div class="field"><label>شماره موبایل</label><input id="prof-phone" class="input" value="${escapeHTML(acc.phone)}" readonly /></div>
               <div class="field span-2"><label>ایمیل</label><input id="prof-email" type="email" class="input" value="${escapeHTML(acc.email)}" /></div>
               <div class="span-2"><button type="submit" class="btn btn-primary">ذخیره تغییرات</button></div>
             </form>` : ''}
 
           ${activeTab === 'orders' ? `
-            <h2 style="font-size:1.2rem;margin-bottom:0.5rem;">تاریخچه سفارش‌ها (نمونه)</h2>
-            <p class="text-muted" style="font-size:0.8rem;margin-bottom:1rem;">این فهرست شامل داده‌های نمونه برای نمایش ساختار پیگیری سفارش است.</p>
+            <h2 style="font-size:1.2rem;margin-bottom:0.5rem;">تاریخچه سفارش‌ها</h2>
+            <p class="text-muted" style="font-size:0.8rem;margin-bottom:1rem;">سفارش‌های ثبت‌شده در حساب شما از پایگاه‌داده دریافت می‌شوند.</p>
             <div class="table-wrap">
               <table class="admin-table">
                 <thead><tr><th>شماره سفارش</th><th>تاریخ</th><th>اقلام</th><th>مبلغ کل</th><th>وضعیت</th></tr></thead>
                 <tbody>
-                  ${orders.map((o) => `
+                  ${orders.length ? orders.map((o) => `
                     <tr>
                       <td class="mono">${escapeHTML(o.id)}</td>
                       <td class="tabular">${escapeHTML(o.date)}</td>
                       <td class="tabular">${toPersianDigits(o.itemsCount)} کالا</td>
                       <td class="tabular">${formatToman(o.total)}</td>
-                      <td><span class="status-text status-text--${o.statusKey}">${escapeHTML(o.status)}</span></td>
+                      <td><span class="status-text status-text--${o.statusKey}">${escapeHTML(({pending_payment:'در انتظار پرداخت',paid:'پرداخت‌شده',processing:'در حال تولید',ready_to_ship:'آماده ارسال',shipped:'ارسال‌شده',delivered:'تحویل‌شده',cancelled:'لغوشده',refunded:'مستردشده'})[o.status] || o.status)}</span></td>
                     </tr>`).join('')}
                 </tbody>
               </table>
@@ -179,9 +236,11 @@ export function initAccountPage() {
             </div>
             <form id="add-addr-form" class="form-grid" style="border-top:1px solid var(--divider-color);padding-top:1.25rem;">
               <div class="field"><label>عنوان نشانی</label><input id="ad-title" class="input" placeholder="مثلاً: محل کار" required /></div>
+              <div class="field"><label>استان</label><input id="ad-province" class="input" placeholder="تهران" required /></div>
               <div class="field"><label>شهر</label><input id="ad-city" class="input" placeholder="تهران" required /></div>
               <div class="field span-2"><label>نشانی کامل</label><input id="ad-line" class="input" required /></div>
               <div class="field"><label>کد پستی</label><input id="ad-postal" class="input mono" maxlength="10" required /></div>
+              <div class="field"><label class="check-label"><input id="ad-default" type="checkbox"> نشانی پیش‌فرض</label></div>
               <div class="span-2"><button type="submit" class="btn btn-secondary">افزودن نشانی جدید</button></div>
             </form>` : ''}
 
@@ -223,45 +282,48 @@ export function initAccountPage() {
       b.addEventListener('click', () => { activeTab = b.dataset.accTab; render(); })
     );
 
-    root.querySelector('#acc-logout-btn')?.addEventListener('click', () => {
-      Store.setAccount({ ...acc, loggedIn: false });
-      showToast('از حساب نمونه خارج شدید.', 'info');
+    root.querySelector('#acc-logout-btn')?.addEventListener('click', async () => {
+      const result = await logoutSession();
+      if (!result.ok) { showToast(result.message || 'خروج از حساب ناموفق بود.', 'error'); return; }
+      accountProfile = null;
+      customerOrders = [];
+      showToast('از حساب کاربری خارج شدید.', 'info');
       render();
     });
 
-    root.querySelector('#profile-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      Store.setAccount({
-        ...acc,
+    root.querySelector('#profile-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const result = await updateCustomerProfile({
         name: document.getElementById('prof-name').value.trim(),
-        phone: document.getElementById('prof-phone').value.trim(),
         email: document.getElementById('prof-email').value.trim()
       });
-      showToast('اطلاعات کاربری ذخیره شد.', 'success');
+      if (!result.ok || !result.profile) { showToast(result.message || 'ذخیره اطلاعات کاربری ناموفق بود.', 'error'); return; }
+      accountProfile = result.profile;
+      showToast('اطلاعات حساب در پایگاه‌داده ذخیره شد.', 'success');
       render();
     });
 
-    root.querySelector('#add-addr-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const nextAddr = {
-        id: `addr-${Date.now()}`,
+    root.querySelector('#add-addr-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const result = await createCustomerAddress({
         title: document.getElementById('ad-title').value.trim(),
-        province: 'ایران',
+        province: document.getElementById('ad-province').value.trim(),
         city: document.getElementById('ad-city').value.trim(),
         address: document.getElementById('ad-line').value.trim(),
-        postalCode: document.getElementById('ad-postal').value.trim()
-      };
-      Store.setAccount({ ...acc, addresses: [...(acc.addresses || []), nextAddr] });
-      showToast('نشانی جدید اضافه شد.', 'success');
-      render();
+        postalCode: toEnglishDigits(document.getElementById('ad-postal').value.trim()),
+        isDefault: document.getElementById('ad-default').checked
+      });
+      if (!result.ok) { showToast(result.message || 'ذخیره نشانی ناموفق بود.', 'error'); return; }
+      try { await loadAccountData(); showToast('نشانی در پایگاه‌داده ذخیره شد.', 'success'); render(); }
+      catch (error) { showToast(error.message || 'بازیابی نشانی‌ها ناموفق بود.', 'error'); }
     });
 
-    root.querySelectorAll('[data-del-addr]').forEach((b) =>
-      b.addEventListener('click', () => {
-        Store.setAccount({ ...acc, addresses: (acc.addresses || []).filter((a) => a.id !== b.dataset.delAddr) });
-        render();
-      })
-    );
+    root.querySelectorAll('[data-del-addr]').forEach((button) => button.addEventListener('click', async () => {
+      const result = await deleteCustomerAddress(button.dataset.delAddr);
+      if (!result.ok) { showToast(result.message || 'حذف نشانی ناموفق بود.', 'error'); return; }
+      try { await loadAccountData(); showToast('نشانی حذف شد.', 'success'); render(); }
+      catch (error) { showToast(error.message || 'بازیابی نشانی‌ها ناموفق بود.', 'error'); }
+    }));
 
     root.querySelectorAll('[data-acc-unwish]').forEach((b) =>
       b.addEventListener('click', () => { toggleWishlist(b.dataset.accUnwish); render(); })
@@ -269,4 +331,15 @@ export function initAccountPage() {
   }
 
   render();
+  restoreServerSession().then(async (result) => {
+    const session = getAuthSession();
+    if (result.ok && session.authenticated && session.user?.role === 'customer') {
+      try { await loadAccountData(); }
+      catch (error) { showToast(error.message || 'دریافت اطلاعات حساب ناموفق بود.', 'error'); }
+    } else if (result.ok && session.authenticated && session.user?.role !== 'customer') {
+      await logoutSession();
+    }
+    authReady = true;
+    render();
+  }).catch(() => { authReady = true; render(); });
 }
