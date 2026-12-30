@@ -29,6 +29,23 @@ final class CatalogRepository
             $params[':q2'] = $escapedQuery;
             $params[':q3'] = $escapedQuery;
         }
+        if (!empty($filters['material'])) {
+            $where[] = 'p.material = :material';
+            $params[':material'] = $this->text($filters['material'], 64);
+        }
+        if (!empty($filters['productType'])) {
+            $where[] = 'p.product_type = :product_type';
+            $params[':product_type'] = $this->text($filters['productType'], 120);
+        }
+        if (!empty($filters['collection'])) {
+            $where[] = 'JSON_CONTAINS(p.collections_json, JSON_QUOTE(:collection)) = 1';
+            $params[':collection'] = $this->text($filters['collection'], 40);
+        }
+        if (isset($filters['maxPrice']) && $filters['maxPrice'] !== '') {
+            $where[] = 'p.price_toman <= :max_price';
+            $params[':max_price'] = $this->positiveInt($filters['maxPrice'], 'حداکثر قیمت');
+        }
+        if (!empty($filters['available'])) $where[] = 'p.is_available = 1';
         if (!empty($filters['featured'])) $where[] = 'p.is_featured = 1';
         if (!empty($filters['customizable'])) $where[] = 'p.is_customizable = 1';
 
@@ -43,10 +60,11 @@ final class CatalogRepository
 
         $sort = (string)($filters['sort'] ?? 'featured');
         $order = match ($sort) {
-            'price_asc' => 'p.price_toman ASC, p.id ASC',
-            'price_desc' => 'p.price_toman DESC, p.id ASC',
-            'newest' => 'p.created_at DESC, p.id ASC',
-            default => 'p.is_featured DESC, p.is_new DESC, p.sort_order ASC, p.created_at DESC',
+            'price_asc', 'price-asc' => 'p.price_toman ASC, p.id ASC',
+            'price_desc', 'price-desc' => 'p.price_toman DESC, p.id ASC',
+            'newest' => 'p.is_new DESC, p.created_at DESC, p.id ASC',
+            'popular' => 'p.is_best_seller DESC, p.sort_order ASC, p.created_at DESC',
+            default => 'p.is_featured DESC, p.sort_order ASC, p.created_at DESC',
         };
         $stmt = $this->pdo->prepare(
             'SELECT p.*, c.slug AS category_slug FROM products p
