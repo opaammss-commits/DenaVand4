@@ -66,4 +66,17 @@ foreach ($roles as $index => $role) {
     }
 }
 
+if (AuthMiddleware::roleCan('customer_support', 'orders.update_status')) {
+    throw new RuntimeException('Customer support must not change order status.');
+}
+if (AuthMiddleware::roleCan('order_manager', 'payment_gateways.manage')) {
+    throw new RuntimeException('Order manager must not manage payment gateways.');
+}
+if (AuthMiddleware::roleCan('customer', 'orders.read')) {
+    throw new RuntimeException('Customer role must not receive admin permissions.');
+}
+if (!AuthMiddleware::roleCan('owner', 'payment_gateways.manage')) {
+    throw new RuntimeException('Owner payment permission is missing.');
+}
+
 echo "Auth MySQL integration tests passed.\n";
