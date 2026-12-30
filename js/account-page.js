@@ -99,35 +99,72 @@ export function initAccountPage() {
         b.addEventListener('click', () => { authMode = b.dataset.authMode; render(); })
       );
 
-      root.querySelector('#auth-login-form')?.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const pass = document.getElementById('login-pass').value;
-        if (pass.length < 4) {
-          document.getElementById('auth-err').textContent = 'رمز عبور باید حداقل ۴ کاراکتر باشد.';
+      root.querySelector('#auth-login-form')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const mobile = toEnglishDigits(document.getElementById('login-mobile').value.trim());
+        const password = document.getElementById('login-pass').value;
+        const error = document.getElementById('auth-err');
+        const result = await loginWithMobilePassword({ mobile, password });
+        if (!result.ok) { error.textContent = result.message || 'ورود انجام نشد.'; return; }
+        if (result.requiresSmsOtp || result.user?.role !== 'customer') {
+          await logoutSession();
+          error.textContent = 'این صفحه فقط برای حساب مشتریان است.';
           return;
         }
-        Store.setAccount({ ...acc, loggedIn: true });
-        showToast('وارد محیط نمایشی حساب کاربری شدید.', 'success');
-        render();
+        try { await loadAccountData(); authReady = true; showToast('با موفقیت وارد حساب شدید.', 'success'); render(); }
+        catch (loadError) { error.textContent = loadError.message || 'دریافت اطلاعات حساب ناموفق بود.'; }
       });
 
-      root.querySelector('#auth-reg-form')?.addEventListener('submit', (e) => {
-        e.preventDefault();
+      root.querySelector('#reg-send-otp')?.addEventListener('click', async () => {
+        const mobile = toEnglishDigits(document.getElementById('reg-phone').value.trim());
+        const result = await requestPhoneVerificationOtp(mobile, { purpose: 'register' });
+        showToast(result.message || (result.ok ? 'کد ارسال شد.' : 'ارسال کد ناموفق بود.'), result.ok ? 'success' : 'error');
+      });
+
+      root.querySelector('#auth-reg-form')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
         const name = document.getElementById('reg-name').value.trim();
-        const phone = toEnglishDigits(document.getElementById('reg-phone').value.trim());
-        const email = document.getElementById('reg-email').value.trim();
-        if (name.length < 3 || !/^09\d{9}$/.test(phone) || !email.includes('@')) {
-          document.getElementById('auth-err').textContent = 'لطفاً نام، شماره موبایل معتبر ایران و ایمیل صحیح وارد کنید.';
+        const mobile = toEnglishDigits(document.getElementById('reg-phone').value.trim());
+        const password = document.getElementById('reg-password').value;
+        const otpCode = toEnglishDigits(document.getElementById('reg-otp').value.trim());
+        const error = document.getElementById('auth-err');
+        if (name.length < 3 || !/^09\\d{9}$/.test(mobile) || password.length < 8 || !/^\\d{6}$/.test(otpCode)) {
+          error.textContent = 'نام، شماره موبایل، رمز حداقل ۸ کاراکتری و کد پیامکی ۶ رقمی را بررسی کنید.';
           return;
         }
-        Store.setAccount({ ...acc, loggedIn: true, name, phone: toPersianDigits(phone), email });
-        showToast('حساب نمونه با موفقیت ایجاد شد.', 'success');
-        render();
+        const result = await registerWithMobilePassword({ mobile, password, otpCode });
+        if (!result.ok || !result.user || !getAuthSession().authenticated) {
+          error.textContent = result.message || 'ثبت‌نام ناموفق بود.';
+          return;
+        }
+        try {
+          const saved = await updateCustomerProfile({ name, email: '' });
+          if (!saved.ok) throw new Error(saved.message || 'ذخیره نام حساب ناموفق بود.');
+          accountProfile = saved.profile;
+          customerOrders = [];
+          authReady = true;
+          showToast('حساب کاربری ایجاد شد.', 'success');
+          render();
+        } catch (saveError) {
+          error.textContent = saveError.message || 'تکمیل اطلاعات حساب ناموفق بود.';
+        }
       });
 
-      root.querySelector('#auth-rec-form')?.addEventListener('submit', (e) => {
-        e.preventDefault();
-        showToast('در نسخه سرور، لینک بازیابی به ایمیل شما ارسال خواهد شد.', 'info');
+      root.querySelector('#rec-send-otp')?.addEventListener('click', async () => {
+        const mobile = toEnglishDigits(document.getElementById('rec-mobile').value.trim());
+        const result = await requestPhoneVerificationOtp(mobile, { purpose: 'reset_password' });
+        showToast(result.message || (result.ok ? 'کد بازیابی ارسال شد.' : 'ارسال کد ناموفق بود.'), result.ok ? 'success' : 'error');
+      });
+
+      root.querySelector('#auth-rec-form')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const mobile = toEnglishDigits(document.getElementById('rec-mobile').value.trim());
+        const otpCode = toEnglishDigits(document.getElementById('rec-otp').value.trim());
+        const newPassword = document.getElementById('rec-password').value;
+        const result = await resetPasswordWithOtp({ mobile, otpCode, newPassword });
+        showToast(result.message || 'بازیابی رمز انجام نشد.', result.ok ? 'success' : 'error');
+        if (result.ok) authMode = 'login';
+        render();
       });
       return;
     }
