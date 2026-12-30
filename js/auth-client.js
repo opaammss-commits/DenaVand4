@@ -308,6 +308,10 @@ export async function registerWithMobilePassword({ mobile, password, otpCode = '
   }
 
   // Only mark authenticated if the server explicitly confirmed a verified session response
+  if (result.data?.requiresAdminOtp === true) {
+    return { ok: false, status: result.status, requiresAdminOtp: true, message: 'برای ورود مدیر، از صفحه ورود پنل مدیریت استفاده کنید تا تأیید پیامکی انجام شود.' };
+  }
+
   if (result.data?.authenticated === true && result.data?.user) {
     inMemorySession = {
       authenticated: true,
