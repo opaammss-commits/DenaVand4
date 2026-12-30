@@ -39,6 +39,7 @@ function renderCallbackVerificationView(root) {
     if (res.ok && res.verifiedByServer && res.paymentStatus === 'paid') {
       Store.setAppliedCoupons([]);
       clearCart();
+      try { sessionStorage.removeItem('denavand_checkout_order_key'); } catch {}
       root.innerHTML = `
         <div class="panel" style="max-width:680px;margin-inline:auto;border-color:var(--status-success);">
           <h2 style="font-size:1.25rem;margin-bottom:0.65rem;">پرداخت با موفقیت تأیید شد</h2>
@@ -122,7 +123,7 @@ export function initCheckoutPage() {
   let shippingMethod = 'post';
   let couponFeedback = null;
   let orderSubmitted = false;
-  let activeOrderIdempotencyKey = null;
+  let activeOrderIdempotencyKey = (() => { try { return sessionStorage.getItem('denavand_checkout_order_key') || null; } catch { return null; } })();
   let customerDraft = {
     name: Store.getAccount()?.name || '',
     phone: toEnglishDigits(Store.getAccount()?.phone || ''),
@@ -436,8 +437,8 @@ export function initCheckoutPage() {
       }
 
       if (!activeOrderIdempotencyKey) {
-        try { activeOrderIdempotencyKey = generateIdempotencyKey(); }
-        catch { showToast('مرورگر شما امکان ایجاد شناسه امن سفارش را ندارد؛ از مرورگر به‌روز استفاده کنید.', 'error'); return; }
+        try { activeOrderIdempotencyKey = generateIdempotencyKey(); sessionStorage.setItem('denavand_checkout_order_key', activeOrderIdempotencyKey); }
+        catch { activeOrderIdempotencyKey = null; showToast('مرورگر شما امکان ایجاد شناسه امن سفارش را ندارد؛ از مرورگر به‌روز استفاده کنید.', 'error'); return; }
       }
       const idempotencyKey = activeOrderIdempotencyKey;
       const checkoutPayload = {
@@ -500,6 +501,7 @@ export function initCheckoutPage() {
         Store.setAppliedCoupons([]);
         clearCart();
         activeOrderIdempotencyKey = null;
+        try { sessionStorage.removeItem('denavand_checkout_order_key'); } catch {}
         orderSubmitted = true;
         root.innerHTML = `
           <div class="panel" style="border-color:var(--brand-primary);">
