@@ -106,5 +106,9 @@ jobs:
         run: php backend/php/tests/orders-mysql-integration.php
       - name: Apply customer account schema
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/007_customer_accounts.sql
+      - name: Apply payment status token schema
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/008_payment_status_tokens.sql
       - name: Run MySQL customer account integration tests
         run: php backend/php/tests/customer-account-mysql-integration.php
+      - name: Run payment adapter validation tests
+        run: php backend/php/tests/payment-adapter-validation.php
