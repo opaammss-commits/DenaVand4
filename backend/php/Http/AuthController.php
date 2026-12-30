@@ -1,0 +1,150 @@
+<?php
+declare(strict_types=1);
+
+namespace Denavand\Http;
+
+use Denavand\Auth\AuthService;
+use InvalidArgumentException;
+use RuntimeException;
+use Throwable;
+
+final class AuthController
+{
+    public function __construct(private AuthService $auth, private string $baseUrl) {}
+
+    public function register(): void
+    {
+        $this->requireSameOrigin();
+        $b = $this->body();
+        try {
+            $this->issueSession($this->auth->register((string)($b['mobile'] ?? ''), (string)($b['password'] ?? ''), (string)($b['otpCode'] ?? ''), $this->ip(), $this->agent()));
+        } catch (Throwable $e) { $this->fail($e); }
+    }
+
+    public function login(): void
+    {
+        $this->requireSameOrigin();
+        $b = $this->body();
+        try {
+            $result = $this->auth->login((string)($b['mobile'] ?? ''), (string)($b['password'] ?? ''), $this->ip(), $this->agent());
+            if (!empty($result['requiresSmsOtp'])) {
+                Router::json(200, ['ok' => true, 'requiresSmsOtp' => true, 'mobile' => $result['mobile']]);
+                return;
+            }
+            $this->issueSession($result);
+        } catch (Throwable $e) { $this->fail($e); }
+    }
+
+    public function requestOtp(): void
+    {
+        $this->requireSameOrigin();
+        $b = $this->body();
+        try {
+            $purpose = (string)($b['purpose'] ?? 'register');
+            $this->auth->requestOtp((string)($b['mobile'] ?? ''), $purpose, $this->ip());
+            Router::json(200, ['ok' => true, 'message' => 'کد تأیید ارسال شد.']);
+        } catch (Throwable $e) { $this->fail($e); }
+    }
+
+    public function verifyOtp(): void
+    {
+        $this->requireSameOrigin();
+        $b = $this->body();
+        try {
+            $purpose = (string)($b['purpose'] ?? 'register');
+            if ($purpose !== 'admin_login') {
+                Router::json(200, ['ok' => true, 'verified' => false, 'message' => 'برای ثبت‌نام یا بازیابی رمز، کد هنگام تکمیل همان عملیات بررسی می‌شود.']);
+                return;
+            }
+            $result = $this->auth->completeAdminLogin((string)($b['mobile'] ?? ''), (string)($b['code'] ?? $b['otpCode'] ?? ''), $this->ip(), $this->agent());
+            $this->issueSession($result);
+        } catch (Throwable $e) { $this->fail($e); }
+    }
+
+    public function resetPassword(): void
+    {
+        $this->requireSameOrigin();
+        $b = $this->body();
+        try {
+            $this->auth->resetPassword((string)($b['mobile'] ?? ''), (string)($b['otpCode'] ?? ''), (string)($b['newPassword'] ?? ''), $this->ip());
+            Router::json(200, ['ok' => true, 'message' => 'رمز عبور با موفقیت تغییر کرد.']);
+        } catch (Throwable $e) { $this->fail($e); }
+    }
+
+    public function me(): void
+    {
+        $user = $this->auth->authenticate($_COOKIE['denavand_session'] ?? null);
+        if (!$user) { Router::json(401, ['ok' => false, 'message' => 'نشست معتبر نیست.']); return; }
+        unset($user['sessionId']);
+        Router::json(200, ['ok' => true, 'authenticated' => true, 'verifiedByServer' => true, 'user' => $user]);
+    }
+
+    public function logout(): void
+    {
+        $this->requireSameOrigin();
+        $this->auth->logout($_COOKIE['denavand_session'] ?? null);
+        $this->clearCookie();
+        Router::json(200, ['ok' => true]);
+    }
+
+    private function issueSession(array $result): void
+    {
+        $token = (string)($result['sessionToken'] ?? '');
+        if ($token === '') throw new RuntimeException('نشست امن ایجاد نشد.');
+        $secure = strtolower((string)parse_url($this->baseUrl, PHP_URL_SCHEME)) === 'https';
+        setcookie('denavand_session', $token, [
+            'expires' => time() + 86400,
+            'path' => '/',
+            'secure' => $secure,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+        unset($result['sessionToken']);
+        Router::json(200, ['ok' => true, 'authenticated' => true, 'verifiedByServer' => true] + $result);
+    }
+
+    private function clearCookie(): void
+    {
+        $secure = strtolower((string)parse_url($this->baseUrl, PHP_URL_SCHEME)) === 'https';
+        setcookie('denavand_session', '', ['expires' => time() - 3600, 'path' => '/', 'secure' => $secure, 'httponly' => true, 'samesite' => 'Lax']);
+    }
+
+    private function requireSameOrigin(): void
+    {
+        $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+        $expected = rtrim($this->baseUrl, '/');
+        if (!is_string($origin) || rtrim($origin, '/') !== $expected) {
+            Router::json(403, ['ok' => false, 'code' => 'ORIGIN_REJECTED', 'message' => 'مبدأ درخواست معتبر نیست.']);
+            exit;
+        }
+    }
+
+    private function body(): array
+    {
+        $raw = file_get_contents('php://input');
+        if (!is_string($raw) || strlen($raw) > 32768) throw new RuntimeException('درخواست نامعتبر است.', 400);
+        $data = json_decode($raw, true);
+        if (!is_array($data)) throw new RuntimeException('بدنه JSON معتبر نیست.', 400);
+        return $data;
+    }
+
+    private function fail(Throwable $e): void
+    {
+        $status = (int)$e->getCode();
+        if ($status < 400 || $status > 599) $status = 500;
+        $message = $status >= 500 ? 'خطای داخلی سرویس احراز هویت.' : $e->getMessage();
+        Router::json($status, ['ok' => false, 'message' => $message]);
+    }
+
+    private function ip(): ?string
+    {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? null;
+        return is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP) ? $ip : null;
+    }
+
+    private function agent(): ?string
+    {
+        $agent = $_SERVER['HTTP_USER_AGENT'] ?? null;
+        return is_string($agent) ? substr($agent, 0, 255) : null;
+    }
+}
