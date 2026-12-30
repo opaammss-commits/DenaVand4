@@ -75,6 +75,7 @@ jobs:
           node --check js/app.js
           node --check js/storage.js
           node --check js/catalog-client.js
+          node --check js/orders-client.js
       - name: Install frontend dependencies and build
         run: npm install --no-package-lock --no-audit --no-fund && npm run build
       - name: Run pure authentication validation tests
@@ -83,6 +84,12 @@ jobs:
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/000_core_identity.sql
       - name: Run MySQL authentication integration tests
         run: php backend/php/tests/auth-mysql-integration.php
+      - name: Apply support and site settings schemas
+        run: |
+          mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/002_support_assistant.sql
+          mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/003_site_homepage_settings.sql
+      - name: Apply LaserCalc integration schema
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/004_lasercalc_integration.sql
       - name: Apply catalog schema
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/005_catalog.sql
       - name: Run MySQL catalog integration tests
@@ -93,3 +100,7 @@ jobs:
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/006_orders_discounts.sql
       - name: Run MySQL order and discount integration tests
         run: php backend/php/tests/orders-mysql-integration.php
+      - name: Apply customer account schema
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/007_customer_accounts.sql
+      - name: Run MySQL customer account integration tests
+        run: php backend/php/tests/customer-account-mysql-integration.php
