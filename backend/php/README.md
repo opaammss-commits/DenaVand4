@@ -71,7 +71,7 @@ SMS is fail-closed by default. The included `generic_json` transport requires a 
 The catalog schema is `backend/database/005_catalog.sql`. It seeds the existing eight category definitions, but intentionally does not seed demo product prices or stock.
 
 Public endpoints:
-- `GET /api/catalog/products` — supports category, q, sort, limit, offset, featured and customizable filters.
+- `GET /api/catalog/products` — supports category, q, material(s), productType, collection, maxPrice, available, sort, limit, offset, featured and customizable filters.
 - `GET /api/catalog/products/{id}`
 - `GET /api/catalog/categories`
 
