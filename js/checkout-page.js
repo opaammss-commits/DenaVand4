@@ -476,9 +476,27 @@ export function initCheckoutPage() {
           : null;
         setSubmitting(true, 'در حال اتصال امن به درگاه...');
         const payRes = await initiateCheckoutPayment({ ...checkoutPayload, gatewayId: chosenGatewayId });
+        if (!payRes.ok && payRes.pending) {
+          setSubmitting(false);
+          orderSubmitted = true;
+          root.innerHTML = `
+            <div class="panel" style="border-color:var(--status-warning);">
+              <h2 style="font-size:1.2rem;margin-bottom:.65rem;">وضعیت درخواست پرداخت در حال بررسی است</h2>
+              <p style="font-size:.88rem;line-height:1.9;">پاسخ قطعی از درگاه دریافت نشده است. برای جلوگیری از برداشت تکراری، پرداخت دیگری ایجاد نکنید. سفارش شما در وضعیت بررسی باقی مانده است.</p>
+              <div class="summary-row"><span>شماره سفارش</span><strong class="mono">${escapeHTML(payRes.orderId || '—')}</strong></div>
+              <div class="summary-row"><span>شناسه تراکنش</span><strong class="mono">${escapeHTML(String(payRes.transactionId || '—'))}</strong></div>
+              <div class="notice-bar notice-bar--warn" role="status" style="margin-top:1rem;">${escapeHTML(payRes.message || 'در صورت ادامه وضعیت، با پشتیبانی فروشگاه تماس بگیرید.')}</div>
+              <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1.25rem;">
+                <a href="/pages/account.html" class="btn btn-primary btn-sm">پیگیری سفارش‌ها</a>
+                <a href="/pages/shop.html" class="btn btn-outline btn-sm">بازگشت به فروشگاه</a>
+              </div>
+            </div>`;
+          root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
         if (!payRes.ok || !payRes.redirectUrl) {
           setSubmitting(false);
-          showToast(payRes.message || 'سرویس پرداخت آنلاین هنوز آماده نیست؛ سفارش ثبت نشد.', 'error');
+          showToast(payRes.message || 'سرویس پرداخت آنلاین در دسترس نیست؛ هیچ پرداخت موفقی ثبت نشد.', 'error');
           return;
         }
         window.location.assign(payRes.redirectUrl);
