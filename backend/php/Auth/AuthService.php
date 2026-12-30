@@ -212,6 +212,8 @@ final class AuthService
         $expected = hash_hmac('sha256', $otp, $this->appKey);
         if (!hash_equals((string) $row['code_hash'], $expected)) {
             $this->pdo->prepare('UPDATE auth_otp_challenges SET attempts=attempts+1 WHERE id=?')->execute([(int) $row['id']]);
+            // Preserve the failed-attempt counter even when the caller opened a transaction.
+            if ($this->pdo->inTransaction()) $this->pdo->commit();
             throw new RuntimeException('کد تأیید نامعتبر یا منقضی شده است.', 401);
         }
         $this->pdo->prepare('UPDATE auth_otp_challenges SET consumed_at=UTC_TIMESTAMP() WHERE id=?')->execute([(int) $row['id']]);
