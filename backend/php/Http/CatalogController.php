@@ -87,6 +87,33 @@ final class CatalogController
         } catch (Throwable $e) { $this->fail($e); }
     }
 
+    public function adminUpdateInventory(string $id): void
+    {
+        $this->auth->verifySameOrigin();
+        $actor = $this->auth->requireAdminPermission('inventory.manage');
+        try {
+            $body = $this->body();
+            $product = $this->catalog->updateProductInventory($id, $body['stock'] ?? null, $actor['userId']);
+            Router::json(200, ['ok' => true, 'product' => $product]);
+        } catch (Throwable $e) { $this->fail($e); }
+    }
+
+    public function adminUpdateProduction(string $id): void
+    {
+        $this->auth->verifySameOrigin();
+        $actor = $this->auth->requireAdminPermission('production.manage');
+        try {
+            $body = $this->body();
+            $product = $this->catalog->updateProductProduction(
+                $id,
+                !empty($body['readyToShip']),
+                $body['shippingDays'] ?? 0,
+                $actor['userId']
+            );
+            Router::json(200, ['ok' => true, 'product' => $product]);
+        } catch (Throwable $e) { $this->fail($e); }
+    }
+
     public function adminCreateCategory(): void
     {
         $this->auth->verifySameOrigin();
