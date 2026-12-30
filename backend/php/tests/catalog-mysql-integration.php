@@ -117,4 +117,21 @@ if ($catalog->getProduct($product['id']) !== null) {
     throw new RuntimeException('Soft-deleted product remained publicly visible.');
 }
 
+$uploadDir = sys_get_temp_dir() . '/denavand-upload-' . bin2hex(random_bytes(6));
+$media = new MediaStorageService($uploadDir, '/uploads/products');
+$png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/X8sAAAAASUVORK5CYII=';
+$mediaUrl = $media->storeDataUrl($png);
+if (!str_starts_with($mediaUrl, '/uploads/products/') || !is_file($uploadDir . DIRECTORY_SEPARATOR . basename($mediaUrl))) {
+    throw new RuntimeException('Safe product image storage failed.');
+}
+try {
+    $media->storeDataUrl('data:image/svg+xml;base64,PHN2Zy8+');
+    throw new RuntimeException('Unsafe SVG upload was accepted.');
+} catch (RuntimeException $e) {
+    if ($e->getMessage() === 'Unsafe SVG upload was accepted.') throw $e;
+}
+foreach (glob($uploadDir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) if (is_file($file)) unlink($file);
+foreach (glob($uploadDir . DIRECTORY_SEPARATOR . '.*') ?: [] as $file) if (is_file($file)) unlink($file);
+rmdir($uploadDir);
+
 echo "Catalog MySQL integration tests passed.\n";
