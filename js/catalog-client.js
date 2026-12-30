@@ -8,7 +8,8 @@ const ENDPOINTS = {
   products: `${BASE}/catalog/products`,
   categories: `${BASE}/catalog/categories`,
   adminProducts: `${BASE}/admin/catalog/products`,
-  adminCategories: `${BASE}/admin/catalog/categories`
+  adminCategories: `${BASE}/admin/catalog/categories`,
+  adminMedia: `${BASE}/admin/catalog/media`
 };
 
 async function request(url, options = {}) {
@@ -106,4 +107,11 @@ export function updateCatalogCategory(id, category) {
 
 export function deleteCatalogCategory(id) {
   return request(`${ENDPOINTS.adminCategories}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function uploadCatalogImage(dataUrl) {
+  return request(ENDPOINTS.adminMedia, {
+    method: 'POST',
+    body: JSON.stringify({ dataUrl })
+  });
 }
