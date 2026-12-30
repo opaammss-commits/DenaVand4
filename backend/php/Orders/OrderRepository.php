@@ -15,7 +15,7 @@ final class OrderRepository
     public function getCheckoutSettings(): array
     {
         $r=$this->pdo->query('SELECT * FROM checkout_settings WHERE id=1')->fetch(PDO::FETCH_ASSOC);
-        return ['isConfigured'=>(bool)($r['is_configured']??false),'shippingCost'=>isset($r['shipping_cost_toman'])?(int)$r['shipping_cost_toman']:null,'freeShippingThreshold'=>isset($r['free_shipping_threshold_toman'])?(int)$r['free_shipping_threshold_toman']:null,'courierExtra'=>isset($r['courier_extra_toman'])?(int)$r['courier_extra_toman']:null,'allowGuestCheckout'=>(bool)($r['allow_guest_checkout']??true)];
+        return ['isConfigured'=>(bool)($r['is_configured']??false),'shippingCost'=>isset($r['shipping_cost_toman'])?(int)$r['shipping_cost_toman']:null,'freeShippingThreshold'=>isset($r['free_shipping_threshold_toman'])?(int)$r['free_shipping_threshold_toman']:null,'courierExtra'=>isset($r['courier_extra_toman'])?(int)$r['courier_extra_toman']:null,'allowGuestCheckout'=>(bool)($r['allow_guest_checkout']??true),'manualTransferEnabled'=>(bool)($r['manual_transfer_enabled']??false),'manualTransferInstructions'=>(string)($r['manual_transfer_instructions']??'')];
     }
 
     public function saveCheckoutSettings(array $input,int $actorId): array
@@ -23,9 +23,9 @@ final class OrderRepository
         $shipping=$this->nonNegativeInt($input['shippingCost']??null,'هزینه ارسال');
         $threshold=$this->nonNegativeInt($input['freeShippingThreshold']??null,'حد ارسال رایگان');
         $extra=$this->nonNegativeInt($input['courierExtra']??null,'هزینه اضافه پیک');
-        $guest=!empty($input['allowGuestCheckout']);
-        $q=$this->pdo->prepare('INSERT INTO checkout_settings(id,is_configured,shipping_cost_toman,free_shipping_threshold_toman,courier_extra_toman,allow_guest_checkout,updated_by) VALUES(1,1,?,?,?,?,?) ON DUPLICATE KEY UPDATE is_configured=1,shipping_cost_toman=VALUES(shipping_cost_toman),free_shipping_threshold_toman=VALUES(free_shipping_threshold_toman),courier_extra_toman=VALUES(courier_extra_toman),allow_guest_checkout=VALUES(allow_guest_checkout),updated_by=VALUES(updated_by)');
-        $q->execute([$shipping,$threshold,$extra,$guest?1:0,$actorId]);
+        $guest=!empty($input['allowGuestCheckout']);$manual=!empty($input['manualTransferEnabled']);$instructions=$this->text($input['manualTransferInstructions']??'',1000);if($manual&&$instructions==='')throw new InvalidArgumentException('برای فعال‌سازی کارت‌به‌کارت، اطلاعات پرداخت باید ثبت شود.');
+        $q=$this->pdo->prepare('INSERT INTO checkout_settings(id,is_configured,shipping_cost_toman,free_shipping_threshold_toman,courier_extra_toman,allow_guest_checkout,manual_transfer_enabled,manual_transfer_instructions,updated_by) VALUES(1,1,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE is_configured=1,shipping_cost_toman=VALUES(shipping_cost_toman),free_shipping_threshold_toman=VALUES(free_shipping_threshold_toman),courier_extra_toman=VALUES(courier_extra_toman),allow_guest_checkout=VALUES(allow_guest_checkout),manual_transfer_enabled=VALUES(manual_transfer_enabled),manual_transfer_instructions=VALUES(manual_transfer_instructions),updated_by=VALUES(updated_by)');
+        $q->execute([$shipping,$threshold,$extra,$guest?1:0,$manual?1:0,$instructions,$actorId]);
         return $this->getCheckoutSettings();
     }
 
@@ -42,6 +42,7 @@ final class OrderRepository
         if(!in_array($shippingMethod,['post','courier'],true))throw new InvalidArgumentException('روش ارسال معتبر نیست.');
         $paymentMethod=(string)($input['paymentMethod']??'gateway-online');
         if(!preg_match('/^(gateway-online|gateway:[1-9][0-9]*|card-transfer)$/',$paymentMethod))throw new InvalidArgumentException('روش پرداخت معتبر نیست.');
+        if($paymentMethod==='card-transfer'&&!$settings['manualTransferEnabled'])throw new RuntimeException('پرداخت کارت‌به‌کارت هنوز توسط مدیر پیکربندی نشده است.',503);
         $rawItems=$input['items']??[];
         if(!is_array($rawItems)||count($rawItems)<1||count($rawItems)>50)throw new InvalidArgumentException('سبد خرید خالی یا بیش از حد بزرگ است.');
         $this->pdo->beginTransaction();
@@ -57,7 +58,8 @@ final class OrderRepository
             $total=max(0,(int)$discount['finalSubtotal']+$shippingCost);
             $orderId='DNV-'.gmdate('ymd').'-'.strtoupper(bin2hex(random_bytes(4)));
             $gatewayId=null;
-            if(str_starts_with($paymentMethod,'gateway:'))$gatewayId=(int)substr($paymentMethod,8);
+            if($paymentMethod==='gateway-online'){$q=$this->pdo->query("SELECT id FROM payment_gateways WHERE is_enabled=1 AND is_default=1 AND connection_status='connected' LIMIT 1");$gatewayId=(int)$q->fetchColumn();if($gatewayId<1)throw new RuntimeException('درگاه پرداخت آنلاین آماده استفاده نیست.',503);}
+            elseif(str_starts_with($paymentMethod,'gateway:')){$gatewayId=(int)substr($paymentMethod,8);$q=$this->pdo->prepare("SELECT id FROM payment_gateways WHERE id=? AND is_enabled=1 AND connection_status='connected' LIMIT 1");$q->execute([$gatewayId]);if(!$q->fetchColumn())throw new RuntimeException('درگاه انتخاب‌شده فعال یا متصل نیست.',409);}
             $q=$this->pdo->prepare("INSERT INTO orders(id,idempotency_key,customer_id,user_id,customer_name,customer_mobile,customer_email,province,city,shipping_address,postal_code,customer_note,shipping_method,shipping_cost_toman,subtotal_toman,discount_toman,total_toman,total_quantity,status,payment_status,payment_method,payment_gateway_id,discount_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending_payment','pending',?,?,?)");
             $q->execute([$orderId,$key,$customerId,$user?(int)$user['id']:null,$customer['name'],$customer['mobile'],$customer['email']?:null,$customer['province'],$customer['city'],$customer['address'],$customer['postalCode'],$customer['note']?:null,$shippingMethod,$shippingCost,$discount['rawSubtotal'],$discount['totalDiscount'],$total,$discount['totalQuantity'],$paymentMethod,$gatewayId,json_encode($discount['appliedDiscounts'],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
             $insert=$this->pdo->prepare('INSERT INTO order_items(order_id,product_id,product_code,product_title,variant_key,variant_json,quantity,unit_price_toman,line_subtotal_toman,line_discount_toman,line_total_toman,product_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
@@ -78,6 +80,8 @@ final class OrderRepository
             throw $e;
         }
     }
+
+    public function getPublicCheckoutSettings(): array { $s=$this->getCheckoutSettings();if(!$s['isConfigured'])return ['ready'=>false];return ['ready'=>true,'shippingCost'=>$s['shippingCost'],'freeShippingThreshold'=>$s['freeShippingThreshold'],'courierExtra'=>$s['courierExtra'],'manualTransferEnabled'=>$s['manualTransferEnabled'],'manualTransferInstructions'=>$s['manualTransferEnabled']?$s['manualTransferInstructions']:'']; }
 
     public function listAdminOrders(array $filters=[]): array
     {
