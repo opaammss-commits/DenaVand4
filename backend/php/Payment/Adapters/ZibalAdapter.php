@@ -93,6 +93,7 @@ final class ZibalAdapter extends AbstractStubAdapter
         if(!preg_match('/^[1-9][0-9]{0,19}$/',$trackId))return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INVALID_TRACK_ID','errorMessage'=>'شناسه تراکنش زیبال معتبر نیست.'];
         $callbackTrack=trim((string)($callbackQuery['trackId']??''));
         if($callbackTrack!==''&&!hash_equals($trackId,$callbackTrack))return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'TRACK_ID_MISMATCH','errorMessage'=>'شناسه بازگشت درگاه با تراکنش ثبت‌شده مطابقت ندارد.'];
+        $callbackOrder=trim((string)($callbackQuery['orderId']??''));if($callbackOrder!==''&&!hash_equals((string)($transaction['order_id']??''),$callbackOrder))return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'CALLBACK_ORDER_MISMATCH','errorMessage'=>'شناسه سفارش بازگشتی با تراکنش ثبت‌شده مطابقت ندارد.'];
         $validation=$this->validateCredentials($credentials,$environment);
         if(!$validation['ok'])return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INVALID_CREDENTIALS','errorMessage'=>'تنظیمات پذیرنده زیبال معتبر نیست.'];
         $response=$this->postJson(self::API_BASE.'/verify',[
