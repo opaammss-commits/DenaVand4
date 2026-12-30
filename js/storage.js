@@ -29,7 +29,8 @@ import {
   fetchCatalogCategories,
   fetchCatalogProducts,
   updateCatalogCategory,
-  updateCatalogProduct
+  updateCatalogProduct,
+  uploadCatalogImage
 } from './catalog-client.js';
 
 const KEYS = {
@@ -165,6 +166,7 @@ export const Store = {
     catalogCache = { ...catalogCache, loaded: true, categories: Array.isArray(list) ? list : [] };
     return true;
   },
+  uploadProductImage: async (dataUrl) => uploadCatalogImage(dataUrl),
   createProduct: async (product) => {
     const result = await createCatalogProduct(product);
     if (result.ok && result.data?.product) catalogCache.products = [result.data.product, ...catalogCache.products];
