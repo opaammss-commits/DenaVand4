@@ -19,7 +19,8 @@ final class AuthMiddleware
 
     public function currentUser(): ?array
     {
-        return $this->auth->authenticate($_COOKIE['denavand_session'] ?? null);
+        $token = $_COOKIE['denavand_session'] ?? null;
+        return is_string($token) && $token !== '' ? $this->auth->authenticate($token) : null;
     }
 
     public function optionalUser(): ?array
@@ -44,7 +45,7 @@ final class AuthMiddleware
     /** Returns the authenticated admin actor or terminates the request with a safe JSON error. */
     public function requireAdminPermission(string $permission): array
     {
-        $user = $this->auth->authenticate($_COOKIE['denavand_session'] ?? null);
+        $user = $this->currentUser();
         if (!$user) {
             Router::json(401, ['ok' => false, 'code' => 'AUTH_REQUIRED', 'message' => 'برای ادامه وارد حساب مدیر شوید.']);
             exit;
