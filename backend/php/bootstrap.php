@@ -97,6 +97,7 @@ $router->add('GET', '/api/account/orders', static fn () => $orderController->cus
 $router->add('GET', '/api/admin/orders', static fn () => $orderController->adminOrders());
 $router->add('GET', '/api/admin/orders/{id}', static fn (array $p) => $orderController->adminOrder($p['id']));
 $router->add('PATCH', '/api/admin/orders/{id}/status', static fn (array $p) => $orderController->adminUpdateStatus($p['id']));
+$router->add('PATCH', '/api/admin/orders/{id}/manual-payment', static fn (array $p) => $orderController->adminVerifyManualPayment($p['id']));
 $router->add('GET', '/api/admin/customers', static fn () => $orderController->adminCustomers());
 $router->add('GET', '/api/admin/settings/checkout', static fn () => $orderController->adminCheckoutSettings());
 $router->add('PUT', '/api/admin/settings/checkout', static fn () => $orderController->adminSaveCheckoutSettings());
