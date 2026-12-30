@@ -127,6 +127,10 @@ async function loadCatalogFromServer() {
   return { ok: false, status: 'unavailable', backendUnavailable: true, message: catalogCache.message };
 }
 
+function isLocalCatalogPreview() {
+  return import.meta.env?.DEV === true && catalogCache.status === 'preview';
+}
+
 function readJSON(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -185,41 +189,49 @@ export const Store = {
   },
   uploadProductImage: async (dataUrl) => uploadCatalogImage(dataUrl),
   createProduct: async (product) => {
+    if (isLocalCatalogPreview()) { catalogCache.products = [product, ...catalogCache.products]; return { ok: true, localPreview: true, data: { product } }; }
     const result = await createCatalogProduct(product);
     if (result.ok && result.data?.product) catalogCache.products = [result.data.product, ...catalogCache.products];
     return result;
   },
   updateProduct: async (id, product) => {
+    if (isLocalCatalogPreview()) { catalogCache.products = catalogCache.products.map((item) => item.id === id ? product : item); return { ok: true, localPreview: true, data: { product } }; }
     const result = await updateCatalogProduct(id, product);
     if (result.ok && result.data?.product) catalogCache.products = catalogCache.products.map((item) => item.id === id ? result.data.product : item);
     return result;
   },
   updateProductInventory: async (id, stock) => {
+    if (isLocalCatalogPreview()) { const product = catalogCache.products.find((item) => item.id === id); if (!product) return { ok: false, message: 'محصول یافت نشد.' }; const updated = { ...product, stock, available: stock > 0 }; catalogCache.products = catalogCache.products.map((item) => item.id === id ? updated : item); return { ok: true, localPreview: true, data: { product: updated } }; }
     const result = await updateCatalogProductInventory(id, stock);
     if (result.ok && result.data?.product) catalogCache.products = catalogCache.products.map((item) => item.id === id ? result.data.product : item);
     return result;
   },
   updateProductProduction: async (id, values) => {
+    if (isLocalCatalogPreview()) { const product = catalogCache.products.find((item) => item.id === id); if (!product) return { ok: false, message: 'محصول یافت نشد.' }; const updated = { ...product, ...values }; catalogCache.products = catalogCache.products.map((item) => item.id === id ? updated : item); return { ok: true, localPreview: true, data: { product: updated } }; }
     const result = await updateCatalogProductProduction(id, values);
     if (result.ok && result.data?.product) catalogCache.products = catalogCache.products.map((item) => item.id === id ? result.data.product : item);
     return result;
   },
   deleteProduct: async (id) => {
+    if (isLocalCatalogPreview()) { catalogCache.products = catalogCache.products.filter((item) => item.id !== id); return { ok: true, localPreview: true }; }
     const result = await deleteCatalogProduct(id);
     if (result.ok) catalogCache.products = catalogCache.products.filter((item) => item.id !== id);
     return result;
   },
   createCategory: async (category) => {
+    if (isLocalCatalogPreview()) { const saved = { ...category, id: category.id || category.slug }; catalogCache.categories = [...catalogCache.categories, saved]; return { ok: true, localPreview: true, data: { category: saved } }; }
     const result = await createCatalogCategory(category);
     if (result.ok && result.data?.category) catalogCache.categories = [...catalogCache.categories, result.data.category];
     return result;
   },
   updateCategory: async (id, category) => {
+    if (isLocalCatalogPreview()) { catalogCache.categories = catalogCache.categories.map((item) => item.id === id ? category : item); return { ok: true, localPreview: true, data: { category } }; }
     const result = await updateCatalogCategory(id, category);
     if (result.ok && result.data?.category) catalogCache.categories = catalogCache.categories.map((item) => item.id === id ? result.data.category : item);
     return result;
   },
   deleteCategory: async (id) => {
+    if (isLocalCatalogPreview()) { catalogCache.categories = catalogCache.categories.filter((item) => item.id !== id); return { ok: true, localPreview: true }; }
     const result = await deleteCatalogCategory(id);
     if (result.ok) catalogCache.categories = catalogCache.categories.filter((item) => item.id !== id);
     return result;
