@@ -65,6 +65,11 @@ final class OrderController
         Router::json(200,['ok'=>true,'settings'=>$this->orders->getCheckoutSettings()]);
     }
 
+    public function publicCheckoutSettings(): void
+    {
+        Router::json(200,['ok'=>true,'settings'=>$this->orders->getPublicCheckoutSettings()]);
+    }
+
     public function adminSaveCheckoutSettings(): void
     {
         $this->auth->verifySameOrigin();$actor=$this->auth->requireAdminPermission('checkout.settings.manage');
@@ -82,6 +87,13 @@ final class OrderController
     {
         $this->auth->verifySameOrigin();$actor=$this->auth->requireAdminPermission('discounts.manage');
         try{Router::json(200,['ok'=>true,'campaign'=>$this->discounts->saveCampaign($this->body(),(int)$actor['userId'])]);}
+        catch(Throwable $e){$this->fail($e);}
+    }
+
+    public function adminUpdateDiscountCampaign(string $id): void
+    {
+        $this->auth->verifySameOrigin();$actor=$this->auth->requireAdminPermission('discounts.manage');
+        try{$body=$this->body();$body['id']=$id;Router::json(200,['ok'=>true,'campaign'=>$this->discounts->saveCampaign($body,(int)$actor['userId'])]);}
         catch(Throwable $e){$this->fail($e);}
     }
 
