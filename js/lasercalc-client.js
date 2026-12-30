@@ -215,3 +215,25 @@ export function fetchLaserCalcLogs(params = {}) {
 export function fetchLaserCalcFinancials() {
   return safeLaserCalcRequest(LASERCALC_ENDPOINTS.financials, { method: 'GET' });
 }
+
+export async function fetchLaserCalcInventoryAdjustments(status = 'pending_review') {
+  return apiRequest(`/api/v1/admin/integrations/lasercalc/inventory/adjustments?status=${encodeURIComponent(status)}`);
+}
+
+export async function reviewLaserCalcInventoryAdjustment(id, decision, note = '') {
+  return apiRequest(`/api/v1/admin/integrations/lasercalc/inventory/adjustments/${encodeURIComponent(id)}/review`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, note })
+  });
+}
+
+export async function fetchLaserCalcCostProposals(status = 'pending') {
+  return apiRequest(`/api/v1/admin/integrations/lasercalc/cost-proposals?status=${encodeURIComponent(status)}`);
+}
+
+export async function reviewLaserCalcCostProposal(id, decision, note = '') {
+  return apiRequest(`/api/v1/admin/integrations/lasercalc/cost-proposals/${encodeURIComponent(id)}/review`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, note })
+  });
+}
