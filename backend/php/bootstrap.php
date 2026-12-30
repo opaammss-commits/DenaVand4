@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/autoload.php';
 
+use Denavand\Auth\AuthMiddleware;
 use Denavand\Auth\AuthService;
 use Denavand\Auth\DisabledSmsProvider;
 use Denavand\Auth\JsonHttpSmsProvider;
@@ -51,7 +52,8 @@ if ($smsEnabled && $smsProviderKey === 'generic_json') {
 $sessionTtl = max(900, (int) $config->get('security.session_ttl_seconds', 86400));
 $adminChallengeTtl = max(60, (int) $config->get('security.admin_2fa_ttl_seconds', 300));
 $auth = new AuthService($pdo, $sms, $appKey, $sessionTtl, $adminChallengeTtl);
-$authController = new AuthController($auth, $baseUrl, $sessionTtl);\n$authMiddleware = new AuthMiddleware($auth, $baseUrl);
+$authController = new AuthController($auth, $baseUrl, $sessionTtl);
+$authMiddleware = new AuthMiddleware($auth, $baseUrl);
 
 $router->add('POST', '/api/auth/register', static fn () => $authController->register());
 $router->add('POST', '/api/auth/login', static fn () => $authController->login());
