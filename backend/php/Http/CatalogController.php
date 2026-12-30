@@ -21,6 +21,7 @@ final class CatalogController
                 'category' => (string)($_GET['category'] ?? ''),
                 'q' => (string)($_GET['q'] ?? ''),
                 'material' => (string)($_GET['material'] ?? ''),
+                'materials' => (string)($_GET['materials'] ?? ''),
                 'productType' => (string)($_GET['productType'] ?? ''),
                 'collection' => (string)($_GET['collection'] ?? ''),
                 'maxPrice' => $_GET['maxPrice'] ?? '',
