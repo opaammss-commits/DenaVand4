@@ -18,6 +18,7 @@ import { renderPaymentGatewaysAdminSection } from './payment-gateways-admin.js';
 import { MAIN_NAV, FOOTER_COLUMNS } from '../data/navigation.js';
 import { renderHomepageAdminStudio } from './homepage-admin.js';
 import { renderSupportAssistantAdminSection } from './support-assistant-admin.js';
+import { renderLaserCalcAdminSection } from './lasercalc-admin.js';
 import { sanitizeSlug, sanitizeText, sanitizeUrl, validateRedirectRule } from './seo-engine.js';
 
 initTheme();
@@ -42,6 +43,7 @@ const ADMIN_SECTIONS = [
   { id: 'reg-popup', label: 'مدیریت پنجره ثبت‌نام', icon: ICONS.userPlus },
   { id: 'payment-gateways', label: 'مدیریت درگاه‌های پرداخت', icon: ICONS.creditCard },
   { id: 'support-assistant', label: 'مدیریت دستیار شناور و پشتیبانی', icon: ICONS.messageCircle },
+  { id: 'lasercalc', label: 'اتصال به LaserCalc', icon: ICONS.link2 },
   { id: 'media', label: 'کتابخانه رسانه', icon: ICONS.image },
   { id: 'seo-manager', label: 'مدیریت سئو پیشرفته', icon: ICONS.search },
   { id: 'reports', label: 'گزارش‌ها و تحلیل', icon: ICONS.barChart },
@@ -191,6 +193,7 @@ function mountAdmin() {
     case 'reg-popup': renderRegPopupAdminSection(content, { mediaLibrary: MEDIA_LIBRARY, openAdminModal, closeAdminModal }); break;
     case 'payment-gateways': renderPaymentGatewaysAdminSection(content, { openAdminModal, closeAdminModal }); break;
     case 'support-assistant': renderSupportAssistantAdminSection(content, { openAdminModal, closeAdminModal }); break;
+    case 'lasercalc': renderLaserCalcAdminSection(content, { openAdminModal, closeAdminModal }); break;
     case 'media': renderMediaSection(content); break;
     case 'seo-manager': renderSeoAdminSection(content, {
       mediaLibrary: MEDIA_LIBRARY,
