@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: php-backend-${{ github.ref }}
+  group: php-backend-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
