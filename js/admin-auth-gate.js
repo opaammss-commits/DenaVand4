@@ -9,7 +9,7 @@ function renderForm(mode = 'login', message = '') {
   const otp = mode === 'otp';
   root.innerHTML = `
     <main class="admin-content" style="max-width:460px;margin:8vh auto;padding:2rem;">
-      <section class="admin-card" style="padding:2rem;">
+      <section class="pg-card" style="padding:2rem;">
         <div style="text-align:center;margin-bottom:1.5rem">
           <div class="brand-logo-text" style="font-size:1.5rem">DENAVAND</div>
           <h1 style="font-size:1.25rem;margin:.8rem 0">ورود امن به پنل مدیریت</h1>
@@ -17,15 +17,15 @@ function renderForm(mode = 'login', message = '') {
         </div>
         <form id="admin-auth-form" novalidate>
           ${otp ? `
-            <label class="form-label" for="admin-otp">کد تأیید پیامکی</label>
-            <input class="form-control" id="admin-otp" name="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required />
+            <div class="field"><label for="admin-otp">کد تأیید پیامکی</label>
+            <input class="input" id="admin-otp" name="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required /></div>
           ` : `
-            <label class="form-label" for="admin-mobile">شماره موبایل مدیر</label>
-            <input class="form-control" id="admin-mobile" name="mobile" inputmode="tel" autocomplete="username" required />
-            <label class="form-label" for="admin-password" style="margin-top:1rem">رمز عبور</label>
-            <input class="form-control" id="admin-password" name="password" type="password" autocomplete="current-password" required />
+            <div class="field"><label for="admin-mobile">شماره موبایل مدیر</label>
+            <input class="input" id="admin-mobile" name="mobile" inputmode="tel" autocomplete="username" required /></div>
+            <div class="field" style="margin-top:1rem"><label for="admin-password">رمز عبور</label>
+            <input class="input" id="admin-password" name="password" type="password" autocomplete="current-password" required /></div>
           `}
-          <p id="admin-auth-error" role="alert" style="color:var(--color-danger,#c44);min-height:1.5rem;margin:.8rem 0">${message}</p>
+          <p id="admin-auth-error" role="alert" style="color:var(--status-error,#c44);min-height:1.5rem;margin:.8rem 0">${message}</p>
           <button class="btn btn-primary btn-block" id="admin-auth-submit" type="submit">${otp ? 'تأیید و ورود' : 'ورود و ارسال کد پیامکی'}</button>
         </form>
       </section>
