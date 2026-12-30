@@ -141,7 +141,8 @@ final class CatalogRepository
     public function createCategory(array $input, int $actorUserId): array
     {
         $data = $this->validateCategory($input);
-        $data['id'] = $this->normalizeId((string)($input['id'] ?? $data['slug']));
+        $defaultId = $this->unicodeLength($data['slug']) <= 64 ? $data['slug'] : 'cat_' . bin2hex(random_bytes(8));
+        $data['id'] = $this->normalizeId((string)($input['id'] ?? $defaultId));
         $stmt = $this->pdo->prepare(
             'INSERT INTO categories (id,slug,name,description,image_url,layout_class,parent_id,sort_order,filter_attributes,art_preset,seo_json,created_by,updated_by)
              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
