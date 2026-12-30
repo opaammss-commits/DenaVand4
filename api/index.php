@@ -14,6 +14,7 @@ try {
  if($path==='/api/auth/admin/verify-otp'&&$method==='POST'){$b=Http::body();$setSession($auth->verifyAdminOtp($b));}
  if($path==='/api/auth/password/reset'&&$method==='POST'){$b=Http::body();Http::json(200,['ok'=>true]+$auth->resetPassword($b));}
  if($path==='/api/auth/me'&&$method==='GET'){Http::json(200,['ok'=>true,'authenticated'=>(bool)$session,'user'=>$session['user']??null]);}
+ if($path==='/api/admin/me'&&$method==='GET'){$admin=Rbac::requireAdmin($session);Http::json(200,['ok'=>true,'user'=>$admin,'permissions'=>Rbac::permissionsFor((string)$admin['role'])]);}
  if($path==='/api/auth/logout'&&$method==='POST'){if($session)Http::csrf($session['csrfHash']);$auth->logout($cookie?:null);setcookie('dnv_session','',['expires'=>1,'path'=>'/','secure'=>!empty($_SERVER['HTTPS']),'httponly'=>true,'samesite'=>'Lax']);setcookie('dnv_csrf','',['expires'=>1,'path'=>'/','secure'=>!empty($_SERVER['HTTPS']),'httponly'=>false,'samesite'=>'Lax']);Http::json(200,['ok'=>true]);}
  Http::json(404,['ok'=>false,'message'=>'مسیر API پیدا نشد.']);
 } catch(InvalidArgumentException $e){Http::json(422,['ok'=>false,'message'=>$e->getMessage()]);}
