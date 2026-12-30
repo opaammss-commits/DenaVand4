@@ -12,7 +12,7 @@ Generate a 32-byte random key and place it **only** in your server environment (
 php -r "echo base64_encode(random_bytes(32)) . PHP_EOL;"
 ```
 
-Set it as `DENAVAND_PAYMENT_ENCRYPTION_KEY` (placeholder added to `/.env.example`).
+Set `security.payment_encryption_key` in the private `config.php` (a separate random key from `security.app_key`), or set `DENAVAND_PAYMENT_ENCRYPTION_KEY` in the server environment. A placeholder is included in `config.example.php` and `/.env.example`.
 
 ## 3. Central Router & RBAC
 The central `backend/php/bootstrap.php` now wires `PaymentGatewayRegistry`, `CredentialVault`, `PaymentService`, and `PaymentController` when `DENAVAND_PAYMENT_ENCRYPTION_KEY` is configured. The payment initiation callback creates its pending order through `OrderRepository` (MySQL-authoritative price, discount, stock and shipping calculation); the callback settlement hook marks the order paid inside the same PDO transaction as payment verification. Gateway administration requires owner RBAC and same-origin checks.
