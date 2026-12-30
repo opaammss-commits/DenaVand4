@@ -72,3 +72,8 @@ Sessions use opaque random tokens stored only as SHA-256 hashes in MySQL and an 
 - Product, category, order, checkout, and customer CRUD APIs are not yet part of this stage.
 - Existing payment and LaserCalc controllers are not yet wired into the central router.
 - Do not describe the complete shop as production-ready until remaining data APIs, payment provider integration, security review, and deployment tests are completed.
+
+
+## CI validation
+
+GitHub Actions runs PHP 8.2 syntax checks and the Vite production build for feature branches and pull requests. Passing CI confirms syntax/build only; it does not replace database, SMS delivery, payment, or target-host integration tests.
