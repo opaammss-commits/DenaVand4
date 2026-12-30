@@ -20,6 +20,11 @@ final class CatalogController
             $result = $this->catalog->listProducts([
                 'category' => (string)($_GET['category'] ?? ''),
                 'q' => (string)($_GET['q'] ?? ''),
+                'material' => (string)($_GET['material'] ?? ''),
+                'productType' => (string)($_GET['productType'] ?? ''),
+                'collection' => (string)($_GET['collection'] ?? ''),
+                'maxPrice' => $_GET['maxPrice'] ?? '',
+                'available' => ($_GET['available'] ?? '') === '1',
                 'sort' => (string)($_GET['sort'] ?? 'featured'),
                 'limit' => (int)($_GET['limit'] ?? 24),
                 'offset' => (int)($_GET['offset'] ?? 0),
