@@ -50,7 +50,7 @@ async function enterAdmin() {
   const data = await response.json().catch(() => ({}));
   const role = data?.user?.role;
   if (!response.ok || !['owner', 'customer_support', 'order_manager'].includes(role)) {
-    renderForm('login', data.authenticated ? 'این حساب دسترسی مدیریت ندارد.' : '');
+    renderForm('login', data.message || (data.authenticated ? 'این حساب دسترسی مدیریت ندارد.' : ''));
     return;
   }
   await import('./admin.js');
