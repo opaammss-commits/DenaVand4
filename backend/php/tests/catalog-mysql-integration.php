@@ -64,6 +64,14 @@ $search = $catalog->listProducts(['q' => 'ویرایش‌شده', 'limit' => 10]
 if ($search['total'] !== 1 || $search['items'][0]['id'] !== $product['id']) {
     throw new RuntimeException('Catalog search/filter failed.');
 }
+$inventoryUpdated = $catalog->updateProductInventory($product['id'], 9, $actorId);
+if ($inventoryUpdated['stock'] !== 9 || !$inventoryUpdated['available']) {
+    throw new RuntimeException('Dedicated inventory update failed.');
+}
+$productionUpdated = $catalog->updateProductProduction($product['id'], true, 3, $actorId);
+if (!$productionUpdated['readyToShip'] || $productionUpdated['shippingDays'] !== 0) {
+    throw new RuntimeException('Dedicated production update failed.');
+}
 $filtered = $catalog->listProducts([
     'materials' => 'walnut,oak',
     'collection' => 'pick',
