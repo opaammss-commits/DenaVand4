@@ -56,6 +56,14 @@ foreach ($roles as $index => $role) {
         || !$authenticatedAdmin || ($authenticatedAdmin['authLevel'] ?? '') !== 'sms_2fa') {
         throw new RuntimeException('Admin SMS verification/session assurance test failed for role ' . $role . '.');
     }
+    $_COOKIE['denavand_session'] = $admin['sessionToken'];
+    $middleware = new AuthMiddleware($service, 'https://example.com');
+    $permission = $role === 'owner' ? 'payment_gateways.manage'
+        : ($role === 'customer_support' ? 'customers.read' : 'orders.update_status');
+    $actor = $middleware->requireAdminPermission($permission);
+    if (($actor['role'] ?? '') !== $role) {
+        throw new RuntimeException('RBAC allowed permission test failed for role ' . $role . '.');
+    }
 }
 
 echo "Auth MySQL integration tests passed.\n";
