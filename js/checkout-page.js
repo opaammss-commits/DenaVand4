@@ -18,6 +18,8 @@ import {
 import {
   fetchPaymentVerificationStatus,
   fetchPublicPaymentMethods,
+  fetchPublicCheckoutSettings,
+  createCheckoutOrder,
   generateIdempotencyKey,
   initiateCheckoutPayment
 } from './payment-client.js';
@@ -107,7 +109,7 @@ export function initCheckoutPage() {
   }
 
   const items = getCartItems();
-  const settings = Store.getSettings();
+  let settings = Store.getSettings();
 
   if (!items.length) {
     root.innerHTML = `
@@ -130,7 +132,10 @@ export function initCheckoutPage() {
   let gatewayState = {
     loading: true,
     backendUnavailable: false,
-    methods: []
+    methods: [],
+    manualTransferEnabled: false,
+    manualTransferInstructions: '',
+    checkoutReady: false
   };
   let formState = {
     province: Object.keys(IRAN_PROVINCES)[0],
@@ -157,7 +162,7 @@ export function initCheckoutPage() {
 
   function calcShipping(afterDiscount) {
     if (afterDiscount >= settings.freeShippingThreshold && shippingMethod === 'post') return 0;
-    return shippingMethod === 'courier' ? settings.shippingCost + 75000 : settings.shippingCost;
+    return shippingMethod === 'courier' ? settings.shippingCost + Number(settings.courierExtra || 0) : settings.shippingCost;
   }
 
   function saveDomFormState() {
@@ -189,7 +194,7 @@ export function initCheckoutPage() {
 
     root.innerHTML = `
       <div class="notice-bar notice-bar--warn" style="margin-bottom:1.5rem;">
-        توجه: این صفحه یک پیش‌نمایش آماده برای اتصال به درگاه پرداخت بانکی ایران (شاپرک) در سمت سرور است. ثبت پیش‌نویس، محاسبه و ثبت مصرف کد تخفیف به‌صورت واقعی در مخزن محلی انجام می‌شود، اما هیچ پرداخت بانکی واقعی صورت نمی‌گیرد.
+        مبلغ نهایی، تخفیف، هزینه ارسال و موجودی فقط در سرور محاسبه و ثبت می‌شوند. اگر سرویس سفارش یا پرداخت در دسترس نباشد، سفارش محلی یا پرداخت موفق ساختگی ایجاد نخواهد شد.
       </div>
 
       <form id="checkout-form" novalidate>
@@ -249,7 +254,7 @@ export function initCheckoutPage() {
                   <input type="radio" name="shipping" value="courier" ${shippingMethod === 'courier' ? 'checked' : ''} />
                   <span>پیک اختصاصی تهران (هماهنگی تلفنی)</span>
                 </span>
-                <span class="tabular text-muted">${formatToman(settings.shippingCost + 75000)}</span>
+                <span class="tabular text-muted">${formatToman(settings.shippingCost + Number(settings.courierExtra || 0))}</span>
               </label>
             </div>
 
@@ -283,12 +288,12 @@ export function initCheckoutPage() {
                     </span>
                   </span>
                 </label>`}
-              <label class="check-row" style="padding:0.75rem;border:1px solid var(--border-color);border-radius:var(--radius-sm);">
+              ${gatewayState.manualTransferEnabled ? `<label class="check-row" style="padding:0.75rem;border:1px solid var(--border-color);border-radius:var(--radius-sm);">
                 <span class="check-label">
                   <input type="radio" name="payment" value="card-transfer" ${formState.payment === 'card-transfer' ? 'checked' : ''} />
                   <span>کارت‌به‌کارت / هماهنگی مستقیم کارگاه</span>
                 </span>
-              </label>
+              </label>` : ''}
             </div>
           </div>
 
@@ -431,203 +436,116 @@ export function initCheckoutPage() {
         return;
       }
 
-      // Authoritative re-validation with real customer identity right before committing
-      const customerObj = {
-        id: Store.getAccount()?.id || '',
-        name,
-        email: Store.getAccount()?.email || '',
-        phone
+      let idempotencyKey;
+      try { idempotencyKey = generateIdempotencyKey(); }
+      catch { showToast('مرورگر شما امکان ایجاد شناسه امن سفارش را ندارد؛ از مرورگر به‌روز استفاده کنید.', 'error'); return; }
+      const checkoutPayload = {
+        idempotencyKey,
+        shippingMethod,
+        couponCodes: Store.getAppliedCoupons(),
+        customer: {
+          name,
+          phone,
+          email: Store.getAccount()?.email || '',
+          province: formState.province,
+          city: formState.city,
+          address,
+          postalCode: postal,
+          note: formState.note
+        },
+        items: items.map((item) => ({
+          productId: item.id,
+          variantKey: item.variantKey,
+          color: item.color,
+          size: item.size,
+          customText: item.customText,
+          qty: item.qty
+        }))
       };
-      const appliedCodes = Store.getAppliedCoupons();
-      const campaignsNow = Store.getDiscountCampaigns();
-      const usageLogNow = Store.getDiscountUsageLog();
-      const ordersNow = Store.getOrders();
+      const submitBtn = document.getElementById('co-submit-btn');
+      const setSubmitting = (busy, label = 'تسویه حساب') => {
+        if (submitBtn) { submitBtn.disabled = busy; submitBtn.textContent = label; }
+      };
 
-      const finalEval = evaluateCartDiscounts({
-        items,
-        products: Store.getProducts(),
-        couponCodes: appliedCodes,
-        customer: customerObj,
-        orders: ordersNow,
-        campaigns: campaignsNow,
-        settings: Store.getDiscountSettings(),
-        usageLog: usageLogNow
-      });
-
-      // Block submit if user had a coupon applied that is ineligible for THIS phone/customer
-      const newlyRejected = finalEval.rejectedCoupons.filter((r) => appliedCodes.includes(r.code));
-      if (newlyRejected.length > 0) {
-        couponFeedback = { type: 'error', text: `کد «${newlyRejected[0].code}» برای این سفارش معتبر نیست: ${newlyRejected[0].message}` };
-        showToast(couponFeedback.text, 'error');
-        render();
-        return;
-      }
-
-      const finalShip = calcShipping(finalEval.finalSubtotal);
-      const finalTotal = Math.max(0, finalEval.finalSubtotal + finalShip);
-
-      // Step 2–4: When customer selects online gateway, request server-authoritative order + payment session.
-      // Server MUST recompute prices/discounts/shipping strictly from DB and NEVER trust client totals.
       const isOnlineGateway = formState.payment === 'gateway-online' || String(formState.payment).startsWith('gateway:');
-      let gatewayNotice = '';
       if (isOnlineGateway) {
         const chosenGatewayId = String(formState.payment).startsWith('gateway:')
           ? Number(String(formState.payment).split(':')[1]) || null
           : null;
-        const submitBtn = document.getElementById('co-submit-btn');
-        if (submitBtn) {
-          submitBtn.disabled = true;
-          submitBtn.textContent = 'در حال اتصال امن به سرور پرداخت...';
-        }
-        const payRes = await initiateCheckoutPayment({
-          gatewayId: chosenGatewayId,
-          idempotencyKey: generateIdempotencyKey(),
-          shippingMethod,
-          couponCodes: appliedCodes,
-          customer: {
-            name,
-            phone,
-            province: formState.province,
-            city: formState.city,
-            address,
-            postalCode: postal,
-            note: formState.note
-          },
-          items: items.map((i) => ({
-            productId: i.id,
-            variantKey: i.variantKey,
-            qty: i.qty
-          }))
-        });
-
-        if (payRes.ok && payRes.redirectUrl) {
-          window.location.assign(payRes.redirectUrl);
+        setSubmitting(true, 'در حال اتصال امن به درگاه...');
+        const payRes = await initiateCheckoutPayment({ ...checkoutPayload, gatewayId: chosenGatewayId });
+        if (!payRes.ok || !payRes.redirectUrl) {
+          setSubmitting(false);
+          showToast(payRes.message || 'سرویس پرداخت آنلاین هنوز آماده نیست؛ سفارش ثبت نشد.', 'error');
           return;
         }
-
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'تسویه حساب';
-        }
-
-        // If backend IS connected and returned a real error (e.g. invalid cart, disabled gateway), stop cleanly
-        if (!payRes.backendUnavailable) {
-          showToast(payRes.message || 'ایجاد نشست پرداخت در سرور ناموفق بود.', 'error');
-          return;
-        }
-
-        gatewayNotice = payRes.message;
-      }
-
-      const orderId = `DNV-${Math.floor(2100 + Math.random() * 7800)}`;
-
-      // Atomic redemption guard
-      const redemption = recordDiscountRedemptions({
-        orderId,
-        orderTotal: finalTotal,
-        customer: customerObj,
-        evaluation: finalEval,
-        campaigns: campaignsNow,
-        usageLog: usageLogNow
-      });
-
-      if (!redemption.ok) {
-        couponFeedback = { type: 'error', text: redemption.error };
-        showToast(redemption.error, 'error');
-        render();
+        window.location.assign(payRes.redirectUrl);
         return;
       }
 
-      const jalaliDate = (() => {
-        try {
-          return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-        } catch {
-          return new Date().toISOString().slice(0, 10);
+      if (formState.payment === 'card-transfer') {
+        if (!gatewayState.manualTransferEnabled || !gatewayState.checkoutReady) {
+          showToast('پرداخت کارت‌به‌کارت هنوز توسط مدیر فروشگاه پیکربندی نشده است.', 'error');
+          return;
         }
-      })();
-
-      const orderRecord = {
-        id: orderId,
-        customer: name,
-        customerId: customerObj.id,
-        email: customerObj.email,
-        phone: toPersianDigits(phone),
-        city: formState.city || formState.province,
-        province: formState.province,
-        address,
-        postalCode: postal,
-        note: formState.note,
-        date: jalaliDate,
-        itemsCount: finalEval.totalQuantity,
-        subtotal: finalEval.rawSubtotal,
-        discountAmount: finalEval.totalDiscount,
-        shippingCost: finalShip,
-        total: finalTotal,
-        appliedDiscounts: finalEval.appliedDiscounts,
-        status: 'پیش‌نویس در انتظار پرداخت',
-        statusKey: 'warning',
-        items: finalEval.lines.map((l) => ({
-          id: l.id,
-          title: l.title,
-          qty: l.qty,
-          price: l.unitPrice,
-          discount: l.lineDiscount
-        }))
-      };
-
-      // Persist campaigns, usage log, and order record
-      Store.setDiscountCampaigns(redemption.nextCampaigns);
-      if (redemption.newLogEntries.length) {
-        Store.addDiscountUsageEntries(redemption.newLogEntries);
+        setSubmitting(true, 'در حال ثبت امن سفارش...');
+        const orderRes = await createCheckoutOrder({ ...checkoutPayload, paymentMethod: 'card-transfer' });
+        if (!orderRes.ok || !orderRes.order) {
+          setSubmitting(false);
+          showToast(orderRes.message || 'ثبت سفارش در پایگاه‌داده ناموفق بود.', 'error');
+          return;
+        }
+        const order = orderRes.order;
+        Store.setAppliedCoupons([]);
+        clearCart();
+        orderSubmitted = true;
+        root.innerHTML = `
+          <div class="panel" style="border-color:var(--brand-primary);">
+            <h2 style="font-size:1.25rem;margin-bottom:0.5rem;">سفارش با موفقیت ثبت شد؛ در انتظار تأیید پرداخت</h2>
+            <p style="font-size:0.88rem;margin-bottom:1rem;">سفارش در پایگاه‌داده ثبت شده است. تا بررسی و تأیید پرداخت توسط فروشگاه، وضعیت آن پرداخت‌نشده باقی می‌ماند.</p>
+            <div class="summary-row"><span>شماره سفارش</span><strong class="mono">${escapeHTML(order.id || '—')}</strong></div>
+            <div class="summary-row"><span>جمع کالاها</span><span class="tabular">${formatToman(Number(order.subtotal || 0))}</span></div>
+            <div class="summary-row"><span>تخفیف</span><span class="tabular">- ${formatToman(Number(order.discountAmount || 0))}</span></div>
+            <div class="summary-row"><span>هزینه ارسال</span><span class="tabular">${formatToman(Number(order.shippingCost || 0))}</span></div>
+            <div class="summary-row summary-row--total"><span>مبلغ قابل پرداخت</span><strong class="tabular text-brand">${formatToman(Number(order.total || 0))}</strong></div>
+            <div class="notice-bar notice-bar--warn" style="margin-top:1rem;" role="status">${escapeHTML(gatewayState.manualTransferInstructions || 'برای هماهنگی پرداخت با پشتیبانی فروشگاه تماس بگیرید.')}</div>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-top:1.25rem;">
+              <a href="/pages/account.html" class="btn btn-primary btn-sm">مشاهده سفارش‌ها</a>
+              <a href="/pages/shop.html" class="btn btn-outline btn-sm">بازگشت به فروشگاه</a>
+            </div>
+          </div>`;
+        root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
       }
-      Store.setOrders([orderRecord, ...ordersNow]);
-      Store.setAppliedCoupons([]);
-      clearCart();
-      orderSubmitted = true;
 
-      root.innerHTML = `
-        <div class="panel" style="border-color:var(--brand-primary);">
-          <h2 style="font-size:1.25rem;margin-bottom:0.5rem;">پیش‌نویس سفارش در انتظار پرداخت ثبت شد</h2>
-          ${gatewayNotice ? `<div class="notice-bar notice-bar--warn" style="margin-bottom:1rem;" role="alert">${escapeHTML(gatewayNotice)}</div>` : ''}
-          <p style="font-size:0.88rem;margin-bottom:1rem;">
-            اطلاعات سفارش و تخفیف‌ها با شناسه <strong class="mono">${escapeHTML(orderId)}</strong> به‌صورت «در انتظار پرداخت» ثبت شدند. هیچ پرداخت بانکی واقعی انجام نشده و تا تأیید سروربه‌سرور درگاه، سفارش پرداخت‌شده محسوب نمی‌شود.
-          </p>
-          <div class="summary-row"><span>تحویل‌گیرنده</span><span>${escapeHTML(name)} · ${escapeHTML(toPersianDigits(phone))}</span></div>
-          <div class="summary-row"><span>مقصد</span><span>${escapeHTML(formState.province)}، ${escapeHTML(formState.city)}</span></div>
-          <div class="summary-row"><span>جمع کالاها</span><span class="tabular">${formatToman(finalEval.rawSubtotal)}</span></div>
-          ${finalEval.totalDiscount > 0 ? `
-            <div class="summary-row text-success">
-              <span>مجموع تخفیف (${finalEval.appliedDiscounts.map((d) => d.couponCode || d.title).map(escapeHTML).join('، ')})</span>
-              <strong class="tabular">- ${formatToman(finalEval.totalDiscount)}</strong>
-            </div>` : ''}
-          <div class="summary-row"><span>هزینه ارسال</span><span class="tabular">${finalShip === 0 ? 'رایگان' : formatToman(finalShip)}</span></div>
-          <div class="summary-row summary-row--total"><span>مبلغ نهایی فاکتور</span><strong class="tabular text-brand">${formatToman(finalTotal)}</strong></div>
-          <div style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-top:1.25rem;">
-            <a href="/pages/shop.html" class="btn btn-primary btn-sm">بازگشت به فروشگاه</a>
-            <a href="/pages/admin.html" class="btn btn-outline btn-sm">مشاهده در پنل مدیریت</a>
-          </div>
-        </div>`;
-      root.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      showToast('پیش‌نویس سفارش (در انتظار پرداخت) ثبت شد.', 'info');
+      showToast('روش پرداخت انتخاب‌شده معتبر نیست.', 'error');
     });
   }
 
   render();
 
-  // Dynamically load public-safe active gateways configured by admin in database
-  fetchPublicPaymentMethods().then((res) => {
+  // Load only public-safe payment methods and checkout settings from the backend.
+  Promise.all([fetchPublicPaymentMethods(), fetchPublicCheckoutSettings()]).then(([methodsRes, settingsRes]) => {
     if (orderSubmitted) return;
+    const checkout = settingsRes.settings || {};
+    if (checkout.ready) settings = { ...settings, shippingCost: Number(checkout.shippingCost || 0), freeShippingThreshold: Number(checkout.freeShippingThreshold || 0), courierExtra: Number(checkout.courierExtra || 0) };
     gatewayState = {
       loading: false,
-      backendUnavailable: Boolean(res.backendUnavailable),
-      methods: res.ok ? res.methods : []
+      backendUnavailable: Boolean(methodsRes.backendUnavailable || settingsRes.backendUnavailable),
+      methods: methodsRes.ok ? methodsRes.methods : [],
+      manualTransferEnabled: Boolean(checkout.ready && checkout.manualTransferEnabled),
+      manualTransferInstructions: String(checkout.manualTransferInstructions || ''),
+      checkoutReady: Boolean(checkout.ready)
     };
-    const defaultMethod = gatewayState.methods.find((m) => m.isDefault) || gatewayState.methods[0];
+    const defaultMethod = gatewayState.methods.find((method) => method.isDefault) || gatewayState.methods[0];
     if (defaultMethod && formState.payment === 'gateway-online') {
       formState.payment = `gateway:${defaultMethod.id}`;
       formState.gatewayId = defaultMethod.id;
+    } else if (!defaultMethod && formState.payment === 'gateway-online' && gatewayState.manualTransferEnabled) {
+      formState.payment = 'card-transfer';
     }
     saveDomFormState();
     render();
   });
+
 }
