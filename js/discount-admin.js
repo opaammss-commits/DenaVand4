@@ -8,7 +8,7 @@
 import { Store } from './storage.js';
 import { fetchAdminDiscountData, saveAdminDiscountCampaign, deleteAdminDiscountCampaign, saveAdminDiscountSettings } from './discount-client.js';
 import { ICONS } from './icons.js';
-import { DEMO_CUSTOMERS } from '../data/admin-demo.js';
+import { fetchAdminCustomers } from './orders-client.js';
 import {
   escapeHTML,
   formatToman,
@@ -42,11 +42,18 @@ let serverDiscountDataLoaded = false;
 let serverDiscountLoadPromise = null;
 let activeDiscountRoot = null;
 let activeDiscountContext = {};
+let customerChoiceCache = [];
 
 async function refreshServerDiscountData() {
-  const result = await fetchAdminDiscountData();
+  const [result, customers] = await Promise.all([fetchAdminDiscountData(), fetchAdminCustomers({ limit: 100 })]);
   if (!result.ok) throw new Error(result.message || 'دریافت تنظیمات تخفیف از سرور ناموفق بود.');
   Store.hydrateDiscountData(result.campaigns, result.settings);
+  customerChoiceCache = customers.ok ? customers.items.map((customer) => ({
+    token: customer.mobile,
+    id: customer.id,
+    label: customer.name || 'مشتری',
+    sub: maskPhone(customer.mobile)
+  })) : [];
 }
 
 function bindDiscountPersistenceEvents() {
@@ -126,33 +133,7 @@ function formatScheduleLabel(camp) {
   return `${start} ← ${end}`;
 }
 
-function getAllCustomerChoices() {
-  const map = new Map();
-  for (const c of DEMO_CUSTOMERS) {
-    const key = c.email || c.id;
-    map.set(key, {
-      token: c.email || c.id,
-      id: c.id,
-      label: c.name,
-      sub: c.email || c.city || ''
-    });
-  }
-  const orders = Store.getOrders();
-  for (const o of orders) {
-    const phone = normalizePhone(o.phone);
-    if (!phone) continue;
-    if ([...map.values()].some((x) => normalizePhone(x.token) === phone)) continue;
-    if (!map.has(phone)) {
-      map.set(phone, {
-        token: phone,
-        id: o.customerId || phone,
-        label: o.customer || 'مشتری فروشگاه',
-        sub: maskPhone(phone)
-      });
-    }
-  }
-  return [...map.values()];
-}
+function getAllCustomerChoices() { return [...customerChoiceCache]; }
 
 function getAllExistingCodes(campaigns) {
   const codes = [];
