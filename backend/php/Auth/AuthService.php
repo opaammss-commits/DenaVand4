@@ -125,11 +125,13 @@ final class AuthService
         $this->enforceRateLimit($mobile, $purpose, $ip);
         $code = (string) random_int(100000, 999999);
         $hash = hash_hmac('sha256', $code, $this->appKey);
+        $ttl = $purpose === 'admin_login' ? max(60, $this->adminChallengeTtl) : 300;
+        $expiresAt = gmdate('Y-m-d H:i:s', time() + $ttl);
         $stmt = $this->pdo->prepare(
             'INSERT INTO auth_otp_challenges (user_id,mobile,purpose,code_hash,expires_at,request_ip)
-             VALUES (?,?,?,?,DATE_ADD(UTC_TIMESTAMP(), INTERVAL 5 MINUTE),?)'
+             VALUES (?,?,?,?,?,?)'
         );
-        $stmt->execute([$userId, $mobile, $purpose, $hash, $ip]);
+        $stmt->execute([$userId, $mobile, $purpose, $hash, $expiresAt, $ip]);
         $message = 'کد تأیید دِناوند: ' . $code . ' — اعتبار: ۵ دقیقه';
         try {
             $this->sms->send($mobile, $message);
@@ -316,8 +318,8 @@ final class AuthService
 
     private static function validatePassword(string $password): void
     {
-        if (strlen($password) < 10 || strlen($password) > 128) {
-            throw new RuntimeException('رمز عبور باید حداقل ۱۰ و حداکثر ۱۲۸ نویسه باشد.', 422);
+        if (strlen($password) < 8 || strlen($password) > 128 || !preg_match('/[A-Za-z\\x{0600}-\\x{06FF}]/u', $password) || !preg_match('/[0-9]/', $password)) {
+            throw new RuntimeException('رمز عبور باید حداقل ۸ نویسه و ترکیبی از حروف و عدد باشد.', 422);
         }
     }
 }
