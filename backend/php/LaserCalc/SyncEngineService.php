@@ -599,7 +599,7 @@ final class SyncEngineService
             }
             $status=$decision==='apply'?'applied':'rejected';
             $this->pdo->prepare('UPDATE integration_inventory_adjustments SET applied_status=?,previous_qty=?,resulting_qty=?,applied_by_user_id=?,applied_at=UTC_TIMESTAMP() WHERE id=?')->execute([$status,$previous,$resulting,$actorUserId,$adjustmentId]);
-            $this->audit->logAudit('lasercalc.inventory_adjustment_reviewed','درخواست تغییر موجودی کارگاه بررسی شد.','info','success','user',$actorUserId,null,(string)$row['entity_kind'],(string)$row['entity_ref'],$ip,null,['adjustmentId'=>$adjustmentId,'decision'=>$decision,'previous'=>$previous,'resulting'=>$resulting,'note'=>SecurityHelper::safeTruncate((string)$note,250)]);
+            $this->audit->logAudit('lasercalc.inventory_adjustment_reviewed','درخواست تغییر موجودی کارگاه بررسی شد.','info','success','admin',$actorUserId,null,(string)$row['entity_kind'],(string)$row['entity_ref'],$ip,null,['adjustmentId'=>$adjustmentId,'decision'=>$decision,'previous'=>$previous,'resulting'=>$resulting,'note'=>SecurityHelper::safeTruncate((string)$note,250)]);
             $this->pdo->commit();return ['id'=>$adjustmentId,'status'=>$status,'previousQuantity'=>$previous,'resultingQuantity'=>$resulting];
         }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
