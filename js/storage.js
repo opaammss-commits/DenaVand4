@@ -1,7 +1,6 @@
 /**
  * DENAVAND — Storage Repository (API-Ready Boundary)
- * Abstracts prototype localStorage persistence so future PHP/MySQL endpoints
- * can replace these methods without touching UI components.
+ * Keeps UI-facing repositories stable while catalog records are loaded and mutated through PHP/MySQL.
  *
  * NOTE: Never use localStorage for real authentication tokens or payment data.
  */
@@ -122,7 +121,7 @@ async function loadCatalogFromServer() {
     loaded: true,
     status: 'unavailable',
     message: productsResult.message || categoriesResult.message || 'سرویس کاتالوگ در دسترس نیست.',
-    products: allProducts,
+    products: paginationFailed ? [] : allProducts,
     categories: categoriesResult.ok && Array.isArray(categoriesResult.data?.categories) ? categoriesResult.data.categories : []
   };
   return { ok: false, status: 'unavailable', backendUnavailable: true, message: catalogCache.message };
