@@ -70,6 +70,16 @@ $mediaController = new MediaController($mediaStorage, $authMiddleware);
 $discountService = new DiscountService($pdo);
 $orderRepository = new OrderRepository($pdo, $discountService);
 $orderController = new OrderController($orderRepository, $discountService, $authMiddleware);
+$paymentController = null;
+$paymentEncryptionKey = getenv('DENAVAND_PAYMENT_ENCRYPTION_KEY') ?: '';
+$decodedPaymentKey = base64_decode($paymentEncryptionKey, true);
+if (is_string($decodedPaymentKey) && strlen($decodedPaymentKey) === 32) {
+    $paymentService = new PaymentService($pdo, new PaymentGatewayRegistry(), new CredentialVault($paymentEncryptionKey), $baseUrl);
+    $paymentController = new PaymentController($paymentService, $baseUrl);
+}
+$paymentUnavailable = static function (): void {
+    Router::json(503, ['ok'=>false,'code'=>'PAYMENT_NOT_CONFIGURED','message'=>'کلید رمزنگاری اطلاعات درگاه روی سرور پیکربندی نشده است.']);
+};
 
 $router->add('POST', '/api/auth/register', static fn () => $authController->register());
 $router->add('POST', '/api/auth/login', static fn () => $authController->login());
@@ -92,6 +102,64 @@ $router->add('POST', '/api/admin/catalog/categories', static fn () => $catalogCo
 $router->add('PUT', '/api/admin/catalog/categories/{id}', static fn (array $p) => $catalogController->adminUpdateCategory($p['id']));
 $router->add('DELETE', '/api/admin/catalog/categories/{id}', static fn (array $p) => $catalogController->adminDeleteCategory($p['id']));
 $router->add('POST', '/api/admin/catalog/media', static fn () => $mediaController->uploadProductImage());
+
+$router->add('GET', '/api/admin/payment-gateways', static function () use ($paymentController,$paymentUnavailable,$authMiddleware): void {
+    if (!$paymentController) { $paymentUnavailable(); return; }
+    $paymentController->adminIndex(static fn () => $authMiddleware->requireAdminPermission('payment_gateways.manage'));
+});
+$router->add('POST', '/api/admin/payment-gateways', static function () use ($paymentController,$paymentUnavailable,$authMiddleware): void {
+    if (!$paymentController) { $paymentUnavailable(); return; }
+    $paymentController->adminStore(static fn () => $authMiddleware->requireAdminPermission('payment_gateways.manage'), static fn () => $authMiddleware->verifySameOrigin());
+});
+$router->add('PUT', '/api/admin/payment-gateways/{id}', static function (array $p) use ($paymentController,$paymentUnavailable,$authMiddleware): void {
+    if (!$paymentController) { $paymentUnavailable(); return; }
+    $paymentController->adminUpdate((int)$p['id'], static fn () => $authMiddleware->requireAdminPermission('payment_gateways.manage'), static fn () => $authMiddleware->verifySameOrigin());
+});
+$router->add('DELETE', '/api/admin/payment-gateways/{id}', static function (array $p) use ($paymentController,$paymentUnavailable,$authMiddleware): void {
+    if (!$paymentController) { $paymentUnavailable(); return; }
+    $paymentController->adminDelete((int)$p['id'], static fn () => $authMiddleware->requireAdminPermission('payment_gateways.manage'), static fn () => $authMiddleware->verifySameOrigin());
+});
+$router->add('POST', '/api/admin/payment-gateways/{id}/test', static function (array $p) use ($paymentController,$paymentUnavailable,$authMiddleware): void {
+    if (!$paymentController) { $paymentUnavailable(); return; }
+    $paymentController->adminTestConnection((int)$p['id'], static fn () => $authMiddleware->requireAdminPermission('payment_gateways.manage'), static fn () => $authMiddleware->verifySameOrigin());
+});
+$router->add('GET', '/api/checkout/payment-methods', static function () use ($paymentController,$paymentUnavailable): void {
+    if (!$paymentController) { $paymentUnavailable(); return; }
+    $paymentController->publicCheckoutMethods();
+});
+$router->add('POST', '/api/checkout/payment', static function () use ($paymentController,$paymentUnavailable,$authMiddleware,$orderRepository): void {
+    if (!$paymentController) { $paymentUnavailable(); return; }
+    $paymentController->initiatePayment(
+        static fn () => $authMiddleware->verifySameOrigin(),
+        static function (array $body) use ($authMiddleware,$orderRepository): array {
+            $user=$authMiddleware->optionalUser();
+            if($user && ($user['role']??'')!=='customer')throw new RuntimeException('مدیران نمی‌توانند از مسیر تسویه‌حساب مشتری استفاده کنند.',403);
+            $gatewayId=isset($body['gatewayId'])?(int)$body['gatewayId']:0;
+            $body['paymentMethod']=$gatewayId>0?'gateway:'.$gatewayId:'gateway-online';
+            $ip=$_SERVER['REMOTE_ADDR']??null;
+            $ip=is_string($ip)&&filter_var($ip,FILTER_VALIDATE_IP)?$ip:null;
+            $order=$orderRepository->createCheckoutOrder($body,$user,$ip);
+            return [
+                'orderId'=>(string)$order['id'],
+                'amountToman'=>(int)$order['total_toman'],
+                'customerMobile'=>(string)$order['customer_mobile'],
+                'description'=>'DENAVAND order '.(string)$order['id'],
+                'gatewayId'=>(int)($order['payment_gateway_id']??$gatewayId),
+                'idempotencyKey'=>(string)$body['idempotencyKey'],
+            ];
+        }
+    );
+});
+$router->add('GET', '/api/payment/callback/{provider}', static function (array $p) use ($paymentController,$paymentUnavailable,$orderRepository): void {
+    if (!$paymentController) { $paymentUnavailable(); return; }
+    $paymentController->handleCallback((string)$p['provider'], static function (string $orderId,array $payment) use ($orderRepository): void {
+        $orderRepository->markGatewayPaymentPaid($orderId,$payment);
+    });
+});
+$router->add('GET', '/api/checkout/payment-status', static function () use ($paymentController,$paymentUnavailable): void {
+    if (!$paymentController) { $paymentUnavailable(); return; }
+    $paymentController->paymentStatus();
+});
 
 $router->add('GET', '/api/checkout/settings', static fn () => $orderController->publicCheckoutSettings());
 $router->add('POST', '/api/checkout/orders', static fn () => $orderController->checkout());
