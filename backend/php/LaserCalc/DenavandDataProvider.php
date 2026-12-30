@@ -65,7 +65,7 @@ final class DenavandDataProvider
     {
         $q=$this->pdo->query("SELECT COUNT(*) paid_orders,COALESCE(SUM(total_toman),0) revenue FROM orders WHERE payment_status='paid'");
         $row=$q?$q->fetch(PDO::FETCH_ASSOC):[];
-        return ['confirmedRevenueToman'=>(int)($row['revenue']??0),'paidOrderCount'=>(int)($row['paid_orders']??0),'currency'=>'IRR','source'=>'DENAVAND verified orders'];
+        return ['confirmedRevenueToman'=>(int)($row['revenue']??0),'paidOrderCount'=>(int)($row['paid_orders']??0),'currency'=>'TOMAN','source'=>'DENAVAND verified orders'];
     }
 
     private function encodeCursor(string $updatedAt,string $id): string
