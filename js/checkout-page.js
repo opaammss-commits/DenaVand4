@@ -436,8 +436,11 @@ export function initCheckoutPage() {
         return;
       }
 
+      let idempotencyKey;
+      try { idempotencyKey = generateIdempotencyKey(); }
+      catch { showToast('مرورگر شما امکان ایجاد شناسه امن سفارش را ندارد؛ از مرورگر به‌روز استفاده کنید.', 'error'); return; }
       const checkoutPayload = {
-        idempotencyKey: generateIdempotencyKey(),
+        idempotencyKey,
         shippingMethod,
         couponCodes: Store.getAppliedCoupons(),
         customer: {
