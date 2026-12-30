@@ -15,6 +15,8 @@ export const PAYMENT_ENDPOINTS = {
   adminDelete: (id) => `/api/admin/payment-gateways/${encodeURIComponent(String(id))}`,
   adminTest: (id) => `/api/admin/payment-gateways/${encodeURIComponent(String(id))}/test`,
   checkoutMethods: '/api/checkout/payment-methods',
+  checkoutOrder: '/api/checkout/orders',
+  checkoutSettings: '/api/checkout/settings',
   checkoutInitiate: '/api/checkout/payment',
   checkoutStatus: '/api/checkout/payment-status',
   callbackPattern: '/api/payment/callback/{provider}'
@@ -273,6 +275,21 @@ export async function testAdminPaymentGateway(id) {
 /**
  * Fetches public-safe enabled gateway labels for Checkout (ZERO credentials).
  */
+export async function createCheckoutOrder(payload) {
+  const res = await safePaymentApi(PAYMENT_ENDPOINTS.checkoutOrder, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) return res;
+  return { ...res, order: res.data?.order || null };
+}
+
+export async function fetchPublicCheckoutSettings() {
+  const res = await safePaymentApi(PAYMENT_ENDPOINTS.checkoutSettings, { method: 'GET' });
+  if (!res.ok) return { ...res, settings: { ready: false, manualTransferEnabled: false } };
+  return { ...res, settings: res.data?.settings || { ready: false, manualTransferEnabled: false } };
+}
+
 export async function fetchPublicPaymentMethods() {
   const res = await safePaymentApi(PAYMENT_ENDPOINTS.checkoutMethods, { method: 'GET' });
   if (!res.ok) {
