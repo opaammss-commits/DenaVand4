@@ -35,6 +35,7 @@ final class OrderRepository
         if(!preg_match('/^[A-Za-z0-9._:-]{16,128}$/',$key))throw new InvalidArgumentException('شناسه یکتای سفارش معتبر نیست.');
         $customer=$this->validateCustomer($input['customer']??[]);
         $existing=$this->findByIdempotency($key);if($existing){$this->assertIdempotencyOwner($existing,$customer,$user);return $existing;}
+        $this->enforceCheckoutRateLimit($customer['mobile'],$ip);
         $settings=$this->getCheckoutSettings();
         if(!$settings['isConfigured'])throw new RuntimeException('تنظیمات هزینه ارسال فروشگاه هنوز توسط مدیر تکمیل نشده است.',503);
         if(!$user&&!$settings['allowGuestCheckout'])throw new RuntimeException('برای ثبت سفارش ابتدا وارد حساب کاربری شوید.',401);
@@ -190,6 +191,14 @@ final class OrderRepository
         $postal=preg_replace('/\D/','',(string)($raw['postalCode']??''))??'';if(!preg_match('/^[0-9]{10}$/',$postal))throw new InvalidArgumentException('کد پستی باید ده رقم باشد.');
         $email=$this->text($raw['email']??'',191);if($email!==''&&!filter_var($email,FILTER_VALIDATE_EMAIL))throw new InvalidArgumentException('نشانی ایمیل معتبر نیست.');
         return ['name'=>$name,'mobile'=>$mobile,'email'=>$email,'province'=>$province,'city'=>$city,'address'=>$address,'postalCode'=>$postal,'note'=>$this->text($raw['note']??'',1000)];
+    }
+
+    private function enforceCheckoutRateLimit(string $mobile,?string $ip): void
+    {
+        $bucket=hash('sha256',$mobile.'|'.($ip??'unknown'));$window=gmdate('Y-m-d H:i:00',intdiv(time(),900)*900);
+        $q=$this->pdo->prepare("INSERT INTO auth_rate_limits(bucket_hash,action_key,window_started_at,hit_count) VALUES(?,'checkout',?,1) ON DUPLICATE KEY UPDATE hit_count=IF(window_started_at=VALUES(window_started_at),hit_count+1,1),window_started_at=VALUES(window_started_at)");
+        $q->execute([$bucket,$window]);$q=$this->pdo->prepare("SELECT hit_count FROM auth_rate_limits WHERE bucket_hash=? AND action_key='checkout'");$q->execute([$bucket]);
+        if((int)$q->fetchColumn()>8)throw new RuntimeException('تعداد ثبت سفارش از این شماره و اتصال بیش از حد مجاز است. بعداً دوباره تلاش کنید.',429);
     }
 
     private function assertIdempotencyOwner(array $order,array $customer,?array $user): void { if((string)($order['customer_mobile']??'')!==$customer['mobile'])throw new RuntimeException('شناسه یکتای سفارش قبلاً برای درخواست دیگری استفاده شده است.',409);$owner=$order['user_id']??null;if($owner!==null&&(!$user||(int)$owner!==(int)$user['id']))throw new RuntimeException('دسترسی به سفارش مجاز نیست.',403); }
