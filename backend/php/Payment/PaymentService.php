@@ -680,7 +680,8 @@ final class PaymentService
         $q->execute([$transactionId,$orderId]);$row=$q->fetch(PDO::FETCH_ASSOC);
         if(!$row||empty($row['status_token_hash'])||!hash_equals((string)$row['status_token_hash'],hash('sha256',$statusToken))||empty($row['status_token_expires_at'])||strtotime((string)$row['status_token_expires_at'].' UTC')<time())throw new InvalidArgumentException('مجوز استعلام وضعیت پرداخت معتبر نیست.');
         $paid=$row['status']==='paid'&&$row['payment_status']==='paid';
-        return ['verifiedByServer'=>$paid,'status'=>(string)$row['status'],'orderId'=>$orderId,'referenceId'=>$paid?(string)($row['reference_id']??''):'','amountToman'=>(int)$row['amount_toman'],'paidAt'=>$paid?$row['verified_at']:null];
+        $publicStatus=in_array((string)$row['status'],['initiated','redirected','verifying'],true)?'pending':(string)$row['status'];
+        return ['verifiedByServer'=>$paid,'status'=>$paid?'paid':$publicStatus,'orderId'=>$orderId,'referenceId'=>$paid?(string)($row['reference_id']??''):'','amountToman'=>(int)$row['amount_toman'],'paidAt'=>$paid?$row['verified_at']:null];
     }
 
     /**
