@@ -13,16 +13,16 @@ final class DenavandDataProvider
     public function products(?string $cursor,int $limit): array
     {
         $cursorData=$this->decodeCursor($cursor);$limit=max(1,min(100,$limit));
-        $where='p.is_active=1 AND p.deleted_at IS NULL AND c.is_active=1';$params=[];
+        $where='1=1';$params=[];
         if($cursorData){$where.=' AND (p.updated_at>? OR (p.updated_at=? AND p.id>?))';$params=[$cursorData['updatedAt'],$cursorData['updatedAt'],$cursorData['id']];}
-        $q=$this->pdo->prepare("SELECT p.id,p.code,p.title,p.category_id,c.name category_name,p.material,p.material_label,p.product_type,p.stock,p.is_available,p.ready_to_ship,p.shipping_days,p.dimensions,p.weight,p.version,p.updated_at FROM products p JOIN categories c ON c.id=p.category_id WHERE $where ORDER BY p.updated_at ASC,p.id ASC LIMIT ?");
+        $q=$this->pdo->prepare("SELECT p.id,p.code,p.title,p.category_id,c.name category_name,p.material,p.material_label,p.product_type,p.stock,p.is_available,p.ready_to_ship,p.shipping_days,p.dimensions,p.weight,p.version,p.is_active,p.deleted_at,p.updated_at FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE $where ORDER BY p.updated_at ASC,p.id ASC LIMIT ?");
         foreach($params as $i=>$v)$q->bindValue($i+1,$v);$q->bindValue(count($params)+1,$limit+1,PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll(PDO::FETCH_ASSOC);
         $hasMore=count($rows)>$limit;if($hasMore)array_pop($rows);
         $items=array_map(static fn($r)=>[
             'id'=>(string)$r['id'],'code'=>(string)$r['code'],'title'=>(string)$r['title'],
             'categoryId'=>(string)$r['category_id'],'category'=>(string)$r['category_name'],
             'material'=>$r['material'],'materialLabel'=>$r['material_label'],'productType'=>$r['product_type'],
-            'stock'=>(int)$r['stock'],'isAvailable'=>(bool)$r['is_available'],'readyToShip'=>(bool)$r['ready_to_ship'],
+            'stock'=>(int)$r['stock'],'isAvailable'=>(bool)$r['is_available'],'isActive'=>(bool)$r['is_active'],'deletedAt'=>$r['deleted_at'],'readyToShip'=>(bool)$r['ready_to_ship'],
             'shippingDays'=>(int)$r['shipping_days'],'dimensions'=>$r['dimensions'],'weight'=>$r['weight'],
             'version'=>(int)$r['version'],'updatedAt'=>$r['updated_at'],
         ],$rows);
@@ -32,7 +32,7 @@ final class DenavandDataProvider
     public function orders(?string $cursor,int $limit): array
     {
         $cursorData=$this->decodeCursor($cursor);$limit=max(1,min(100,$limit));
-        $where="o.payment_status='paid' AND o.status IN ('paid','processing','ready_to_ship','shipped')";$params=[];
+        $where="o.payment_status='paid' AND o.status IN ('paid','processing','ready_to_ship','shipped','delivered')";$params=[];
         if($cursorData){$where.=' AND (o.updated_at>? OR (o.updated_at=? AND o.id>?))';$params=[$cursorData['updatedAt'],$cursorData['updatedAt'],$cursorData['id']];}
         $q=$this->pdo->prepare("SELECT o.id,o.customer_id,o.customer_name,o.customer_mobile,o.city,o.province,o.status,o.customer_note,o.created_at,o.updated_at FROM orders o WHERE $where ORDER BY o.updated_at ASC,o.id ASC LIMIT ?");
         foreach($params as $i=>$v)$q->bindValue($i+1,$v);$q->bindValue(count($params)+1,$limit+1,PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll(PDO::FETCH_ASSOC);
