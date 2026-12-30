@@ -33,11 +33,11 @@ final class OrderRepository
     {
         $key=$this->text($input['idempotencyKey']??'',128,true);
         if(!preg_match('/^[A-Za-z0-9._:-]{16,128}$/',$key))throw new InvalidArgumentException('شناسه یکتای سفارش معتبر نیست.');
-        $existing=$this->findByIdempotency($key);if($existing)return $existing;
+        $customer=$this->validateCustomer($input['customer']??[]);
+        $existing=$this->findByIdempotency($key);if($existing){$this->assertIdempotencyOwner($existing,$customer,$user);return $existing;}
         $settings=$this->getCheckoutSettings();
         if(!$settings['isConfigured'])throw new RuntimeException('تنظیمات هزینه ارسال فروشگاه هنوز توسط مدیر تکمیل نشده است.',503);
         if(!$user&&!$settings['allowGuestCheckout'])throw new RuntimeException('برای ثبت سفارش ابتدا وارد حساب کاربری شوید.',401);
-        $customer=$this->validateCustomer($input['customer']??[]);
         $shippingMethod=(string)($input['shippingMethod']??'post');
         if(!in_array($shippingMethod,['post','courier'],true))throw new InvalidArgumentException('روش ارسال معتبر نیست.');
         $paymentMethod=(string)($input['paymentMethod']??'gateway-online');
@@ -47,7 +47,7 @@ final class OrderRepository
         if(!is_array($rawItems)||count($rawItems)<1||count($rawItems)>50)throw new InvalidArgumentException('سبد خرید خالی یا بیش از حد بزرگ است.');
         $this->pdo->beginTransaction();
         try{
-            $existing=$this->findByIdempotency($key,true);if($existing){$this->pdo->commit();return $existing;}
+            $existing=$this->findByIdempotency($key,true);if($existing){$this->assertIdempotencyOwner($existing,$customer,$user);$this->pdo->commit();return $existing;}
             $items=$this->loadAuthoritativeItems($rawItems);
             $customerId=$this->upsertCustomer($customer,$user);
             $customerContext=['id'=>(string)$customerId,'userId'=>$user?(int)$user['id']:null,'email'=>$customer['email'],'mobile'=>$customer['mobile']];
@@ -175,6 +175,8 @@ final class OrderRepository
         $email=$this->text($raw['email']??'',191);if($email!==''&&!filter_var($email,FILTER_VALIDATE_EMAIL))throw new InvalidArgumentException('نشانی ایمیل معتبر نیست.');
         return ['name'=>$name,'mobile'=>$mobile,'email'=>$email,'province'=>$province,'city'=>$city,'address'=>$address,'postalCode'=>$postal,'note'=>$this->text($raw['note']??'',1000)];
     }
+
+    private function assertIdempotencyOwner(array $order,array $customer,?array $user): void { if((string)($order['customer_mobile']??'')!==$customer['mobile'])throw new RuntimeException('شناسه یکتای سفارش قبلاً برای درخواست دیگری استفاده شده است.',409);$owner=$order['user_id']??null;if($owner!==null&&(!$user||(int)$owner!==(int)$user['id']))throw new RuntimeException('دسترسی به سفارش مجاز نیست.',403); }
 
     private function findByIdempotency(string $key,bool $lock=false): ?array
     {
