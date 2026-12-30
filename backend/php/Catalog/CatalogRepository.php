@@ -36,7 +36,7 @@ final class CatalogRepository
         $offset = min(1000000, max(0, (int)($filters['offset'] ?? 0)));
         $sqlWhere = implode(' AND ', $where);
         $count = $this->pdo->prepare(
-            'SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id WHERE ' . $sqlWhere
+            'SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id WHERE c.is_active=1 AND ' . $sqlWhere
         );
         $count->execute($params);
         $total = (int)$count->fetchColumn();
