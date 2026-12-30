@@ -10,6 +10,7 @@ Run the migrations against a **backed-up** MySQL 8.0+ or MariaDB 10.6+ database 
 6. `005_catalog.sql` — categories and products; only the eight existing category definitions are seeded.
 7. `006_orders_discounts.sql` — customers, orders, order items, status history, discount campaigns/coupons/redemptions and checkout configuration.
 8. `007_customer_accounts.sql` — authenticated customer address book.
+9. `008_payment_status_tokens.sql` — expiring hashed tokens for guest-safe payment result polling.
 
 All migrations are additive and use `CREATE TABLE IF NOT EXISTS` where applicable. No demo products, customer records, orders, discount coupons, prices, stock or admin credentials are seeded. The checkout configuration is intentionally unconfigured until an owner saves the real shipping and payment-instruction settings.
 
