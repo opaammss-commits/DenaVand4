@@ -185,6 +185,17 @@ final class DiscountService
         }
     }
 
+    public function releaseRedemptions(string $orderId): void
+    {
+        $q=$this->pdo->prepare('SELECT campaign_id,coupon_code,discount_toman FROM discount_redemptions WHERE order_id=? FOR UPDATE');$q->execute([$orderId]);
+        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
+            $u=$this->pdo->prepare('UPDATE discount_campaigns SET used_count=GREATEST(used_count-1,0),total_discount_toman=GREATEST(total_discount_toman-?,0),orders_count=GREATEST(orders_count-1,0) WHERE id=?');
+            $u->execute([(int)$row['discount_toman'],(string)$row['campaign_id']]);
+            if(!empty($row['coupon_code'])){$u=$this->pdo->prepare('UPDATE discount_coupons SET used_count=GREATEST(used_count-1,0) WHERE campaign_id=? AND code=?');$u->execute([(string)$row['campaign_id'],(string)$row['coupon_code']]);}
+        }
+        $q=$this->pdo->prepare('DELETE FROM discount_redemptions WHERE order_id=?');$q->execute([$orderId]);
+    }
+
     private function baseEligible(array $c,?array $coupon,array $customer): true|string
     {
         if(empty($c['active']))return 'این کمپین غیرفعال است.';
