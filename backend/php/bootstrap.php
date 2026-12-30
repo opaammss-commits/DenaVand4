@@ -81,6 +81,31 @@ $paymentUnavailable = static function (): void {
     Router::json(503, ['ok'=>false,'code'=>'PAYMENT_NOT_CONFIGURED','message'=>'کلید رمزنگاری اطلاعات درگاه روی سرور پیکربندی نشده است.']);
 };
 
+$laserCalcAdmin = null;
+$laserCalcApi = null;
+$laserCalcData = null;
+$laserCalcPepper = trim((string)$config->get('security.lasercalc_token_pepper', getenv('DENAVAND_LASERCALC_TOKEN_PEPPER') ?: ''));
+$decodedLaserPepper = base64_decode($laserCalcPepper, true);
+$laserCalcStorage = trim((string)$config->get('storage.lasercalc_dir', getenv('DENAVAND_LASERCALC_STORAGE_DIR') ?: ''));
+if (is_string($decodedLaserPepper) && strlen($decodedLaserPepper) >= 32 && $laserCalcStorage !== '') {
+    $laserSecurity = new SecurityHelper($laserCalcPepper);
+    $laserRateLimiter = new RateLimiter($pdo);
+    $laserAudit = new AuditLogger($pdo);
+    $laserSettings = new SettingsRepository($pdo, $laserAudit);
+    $laserDeviceAuth = new DeviceAuthService($pdo, $laserSecurity, $laserSettings, $laserAudit, $laserRateLimiter);
+    $laserSync = new SyncEngineService($pdo, $laserSettings, $laserDeviceAuth, $laserAudit);
+    $laserFileVault = new FileVaultService($pdo, $laserSettings, $laserAudit, $laserCalcStorage);
+    $laserCalcAdmin = new LaserCalcAdminController($laserSettings, $laserDeviceAuth, $laserSync, $laserAudit, $baseUrl);
+    $laserCalcApi = new LaserCalcApiController($laserDeviceAuth, $laserSettings, $laserSync, $laserFileVault);
+    $laserCalcData = new DenavandDataProvider($pdo);
+}
+$laserCalcUnavailable = static function (): void {
+    Router::json(503, ['ok'=>false,'code'=>'LASERCALC_NOT_CONFIGURED','message'=>'کلید امن دستگاه‌ها یا مسیر ذخیره‌سازی خصوصی LaserCalc در تنظیمات سرور پیکربندی نشده است.']);
+};
+$requireLaserCalcAdminPermission = static fn (string $permission): array => $authMiddleware->requireAdminPermission($permission);
+$verifyLaserCalcCsrfOrigin = static fn (): mixed => $authMiddleware->verifySameOrigin();
+
+
 $router->add('POST', '/api/auth/register', static fn () => $authController->register());
 $router->add('POST', '/api/auth/login', static fn () => $authController->login());
 $router->add('POST', '/api/auth/logout', static fn () => $authController->logout());
@@ -161,6 +186,38 @@ $router->add('GET', '/api/checkout/payment-status', static function () use ($pay
     if (!$paymentController) { $paymentUnavailable(); return; }
     $paymentController->paymentStatus();
 });
+
+// DENAVAND × LaserCalc admin and device APIs.
+$router->add('GET', '/api/v1/admin/integrations/lasercalc/overview', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->overview($requireLaserCalcAdminPermission); });
+$router->add('GET', '/api/v1/admin/integrations/lasercalc/settings', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->getSettings($requireLaserCalcAdminPermission); });
+$router->add('PUT', '/api/v1/admin/integrations/lasercalc/settings', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->updateSettings($requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin); });
+$router->add('GET', '/api/v1/admin/integrations/lasercalc/devices', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->listDevices($requireLaserCalcAdminPermission); });
+$router->add('POST', '/api/v1/admin/integrations/lasercalc/pairing-codes', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->createPairingCode($requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin); });
+$router->add('POST', '/api/v1/admin/integrations/lasercalc/devices/{id}/status', static function (array $p) use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->setDeviceStatus((int)$p['id'],$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin); });
+$router->add('GET', '/api/v1/admin/integrations/lasercalc/sync/jobs', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->listSyncJobs($requireLaserCalcAdminPermission); });
+$router->add('POST', '/api/v1/admin/integrations/lasercalc/sync/trigger', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->triggerSync($requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin); });
+$router->add('POST', '/api/v1/admin/integrations/lasercalc/sync/jobs/{id}/retry', static function (array $p) use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->retrySyncJob((int)$p['id'],$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin); });
+$router->add('POST', '/api/v1/admin/integrations/lasercalc/sync/pause', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->setSyncPaused(true,$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin); });
+$router->add('POST', '/api/v1/admin/integrations/lasercalc/sync/resume', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->setSyncPaused(false,$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin); });
+$router->add('GET', '/api/v1/admin/integrations/lasercalc/conflicts', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->listConflicts($requireLaserCalcAdminPermission); });
+$router->add('POST', '/api/v1/admin/integrations/lasercalc/conflicts/{id}/resolve', static function (array $p) use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->resolveConflict((int)$p['id'],$requireLaserCalcAdminPermission,$verifyLaserCalcCsrfOrigin); });
+$router->add('GET', '/api/v1/admin/integrations/lasercalc/logs', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->listLogs($requireLaserCalcAdminPermission); });
+$router->add('GET', '/api/v1/admin/integrations/lasercalc/financials', static function () use ($laserCalcAdmin,$laserCalcUnavailable,$requireLaserCalcAdminPermission,$laserCalcData): void { if(!$laserCalcAdmin){$laserCalcUnavailable();return;}$laserCalcAdmin->financialSummary($requireLaserCalcAdminPermission,static fn ()=>$laserCalcData->salesSummary()); });
+
+$router->add('POST', '/api/v1/lasercalc/auth/pair', static function () use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->pair(); });
+$router->add('POST', '/api/v1/lasercalc/auth/refresh', static function () use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->refresh(); });
+$router->add('GET', '/api/v1/lasercalc/device/me', static function () use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->deviceInfo(); });
+$router->add('POST', '/api/v1/lasercalc/device/disconnect', static function () use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->disconnect(); });
+$router->add('GET', '/api/v1/lasercalc/products', static function () use ($laserCalcApi,$laserCalcUnavailable,$laserCalcData): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->listProducts(static fn ($cursor,$limit)=>$laserCalcData->products($cursor,$limit)); });
+$router->add('POST', '/api/v1/lasercalc/products/cost-proposals', static function () use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->submitCostProposal(); });
+$router->add('GET', '/api/v1/lasercalc/orders', static function () use ($laserCalcApi,$laserCalcUnavailable,$laserCalcData): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->listOrders(static fn ($cursor,$limit)=>$laserCalcData->orders($cursor,$limit)); });
+$router->add('POST', '/api/v1/lasercalc/orders/production-status', static function () use ($laserCalcApi,$laserCalcUnavailable,$orderRepository): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->updateProductionStatus(static fn ($orderId,$status,$progress,$note,$deviceId,$ip)=>$orderRepository->applyLaserCalcProductionStatus($orderId,$status,$progress,$note,$deviceId,$ip)); });
+$router->add('GET', '/api/v1/lasercalc/customers', static function () use ($laserCalcApi,$laserCalcUnavailable,$laserCalcData): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->listCustomers(static fn ($cursor,$limit)=>$laserCalcData->customers($cursor,$limit)); });
+$router->add('POST', '/api/v1/lasercalc/inventory/adjustments', static function () use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->submitInventoryAdjustment(); });
+$router->add('POST', '/api/v1/lasercalc/financials/workshop-entries', static function () use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->submitWorkshopFinancial(); });
+$router->add('GET', '/api/v1/lasercalc/financials/summary', static function () use ($laserCalcApi,$laserCalcUnavailable,$laserCalcData): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->financialSummary(static fn ()=>$laserCalcData->salesSummary()); });
+$router->add('POST', '/api/v1/lasercalc/files', static function () use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->uploadFile(); });
+$router->add('GET', '/api/v1/lasercalc/files/{uid}', static function (array $p) use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->downloadFile((string)$p['uid']); });
 
 $router->add('GET', '/api/checkout/settings', static fn () => $orderController->publicCheckoutSettings());
 $router->add('POST', '/api/checkout/orders', static fn () => $orderController->checkout());
