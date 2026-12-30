@@ -56,3 +56,15 @@ export async function fetchAdminCustomers(filters = {}) {
   const res = await request(`/admin/customers${q.size ? `?${q}` : ''}`);
   return { ...res, items: Array.isArray(res.data?.items) ? res.data.items : [] };
 }
+
+export async function fetchAdminCheckoutSettings() {
+  const res = await request('/admin/settings/checkout');
+  return { ...res, settings: res.data?.settings || null };
+}
+
+export async function saveAdminCheckoutSettings(settings) {
+  return request('/admin/settings/checkout', {
+    method: 'PUT',
+    body: JSON.stringify(settings)
+  });
+}
