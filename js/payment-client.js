@@ -363,10 +363,9 @@ export async function fetchPaymentVerificationStatus({ orderId, tx }) {
   if (tx) params.set('tx', String(tx));
   let statusToken = '';
   try { statusToken = sessionStorage.getItem(`denavand_payment_status_${orderId}`) || ''; } catch {}
-  if (statusToken) params.set('statusToken', statusToken);
-
   const res = await safePaymentApi(`${PAYMENT_ENDPOINTS.checkoutStatus}?${params.toString()}`, {
-    method: 'GET'
+    method: 'GET',
+    headers: statusToken ? { Authorization: `Bearer ${statusToken}` } : {}
   });
 
   if (!res.ok) {
