@@ -80,8 +80,14 @@ Protected admin endpoints:
 - `POST /api/admin/catalog/products`
 - `PUT /api/admin/catalog/products/{id}`
 - `DELETE /api/admin/catalog/products/{id}` — soft delete.
+- `PATCH /api/admin/catalog/products/{id}/inventory` — order manager or owner.
+- `PATCH /api/admin/catalog/products/{id}/production` — order manager or owner.
 - `POST /api/admin/catalog/categories`
 - `PUT /api/admin/catalog/categories/{id}`
 - `DELETE /api/admin/catalog/categories/{id}`
+- `POST /api/admin/catalog/media` — owner-only JPEG/PNG/WebP upload; returns a safe public URL.
 
 Product/category mutations require the owner role, SMS-assured admin session and exact same-origin request. Prices are integer Toman values; nested galleries, variants, colors, size prices, collections and SEO are stored as JSON. Product image uploads are not yet part of this API; only safe HTTPS or root-relative media URLs are accepted.
+
+
+For product image uploads, set `media.product_upload_dir` in private `config.php` to an absolute writable directory under the public web root (for example `/home/account/public_html/uploads/products`) and keep `media.product_public_path` aligned (default `/uploads/products`). The upload service uses random filenames, validates actual image bytes and dimensions, limits uploads to 5 MB, rejects SVG, and creates Apache rules to disable directory listing and script execution in the upload folder.

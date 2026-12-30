@@ -118,14 +118,14 @@ final class CatalogRepository
         $this->assertUniqueProduct($data['id'], $data['code'], $data['slug']);
         $columns = [
             'id','code','slug','title','category_id','material','material_label','product_type','price_toman','old_price_toman',
-            'stock','is_available','is_featured','is_new','is_best_seller','is_customizable','masonry_ratio','image_url',
+            'stock','is_available','is_featured','is_new','is_best_seller','is_customizable','masonry_ratio','image_url','art_preset',
             'gallery_json','dimensions','weight','colors_json','sizes_json','size_prices_json','collections_json','description',
             'shipping_note','ready_to_ship','shipping_days','seo_json','sort_order','created_by','updated_by'
         ];
         $values = [
             $data['id'],$data['code'],$data['slug'],$data['title'],$data['category'],$data['material'],$data['materialLabel'],$data['productType'],
             $data['price'],$data['oldPrice'],$data['stock'],$data['available'],$data['featured'],$data['isNew'],$data['bestSeller'],$data['customizable'],
-            $data['masonryRatio'],$data['image'],$this->json($data['gallery']),$data['dimensions'],$data['weight'],$this->json($data['colors']),
+            $data['masonryRatio'],$data['image'],$data['artPreset'],$this->json($data['gallery']),$data['dimensions'],$data['weight'],$this->json($data['colors']),
             $this->json($data['sizes']),$this->json($data['sizePrices']),$this->json($data['collections']),$data['description'],$data['shippingNote'],
             $data['readyToShip'],$data['shippingDays'],$this->json($data['seo']),$data['sortOrder'],$actorUserId,$actorUserId
         ];
@@ -144,14 +144,14 @@ final class CatalogRepository
         $this->assertUniqueProduct($id, $data['code'], $data['slug']);
         $sql = 'UPDATE products SET
             code=?,slug=?,title=?,category_id=?,material=?,material_label=?,product_type=?,price_toman=?,old_price_toman=?,
-            stock=?,is_available=?,is_featured=?,is_new=?,is_best_seller=?,is_customizable=?,masonry_ratio=?,image_url=?,
+            stock=?,is_available=?,is_featured=?,is_new=?,is_best_seller=?,is_customizable=?,masonry_ratio=?,image_url=?,art_preset=?,
             gallery_json=?,dimensions=?,weight=?,colors_json=?,sizes_json=?,size_prices_json=?,collections_json=?,description=?,
             shipping_note=?,ready_to_ship=?,shipping_days=?,seo_json=?,sort_order=?,updated_by=?,version=version+1
             WHERE id=? AND is_active=1 AND deleted_at IS NULL';
         $this->pdo->prepare($sql)->execute([
             $data['code'],$data['slug'],$data['title'],$data['category'],$data['material'],$data['materialLabel'],$data['productType'],
             $data['price'],$data['oldPrice'],$data['stock'],$data['available'],$data['featured'],$data['isNew'],$data['bestSeller'],
-            $data['customizable'],$data['masonryRatio'],$data['image'],$this->json($data['gallery']),$data['dimensions'],$data['weight'],
+            $data['customizable'],$data['masonryRatio'],$data['image'],$data['artPreset'],$this->json($data['gallery']),$data['dimensions'],$data['weight'],
             $this->json($data['colors']),$this->json($data['sizes']),$this->json($data['sizePrices']),$this->json($data['collections']),
             $data['description'],$data['shippingNote'],$data['readyToShip'],$data['shippingDays'],$this->json($data['seo']),
             $data['sortOrder'],$actorUserId,$id
@@ -167,6 +167,31 @@ final class CatalogRepository
         );
         $stmt->execute([$actorUserId, $id]);
         if ($stmt->rowCount() !== 1) throw new RuntimeException('محصول مورد نظر یافت نشد.', 404);
+    }
+
+    public function updateProductInventory(string $id, mixed $stockValue, int $actorUserId): array
+    {
+        $stock = $this->nonNegativeInt($stockValue, 'موجودی');
+        if (!$this->getProduct($id)) throw new RuntimeException('محصول مورد نظر یافت نشد.', 404);
+        $stmt = $this->pdo->prepare(
+            'UPDATE products SET stock=?,is_available=?,updated_by=?,version=version+1
+             WHERE id=? AND is_active=1 AND deleted_at IS NULL'
+        );
+        $stmt->execute([$stock, $stock > 0 ? 1 : 0, $actorUserId, $id]);
+        return $this->getProduct($id) ?? throw new RuntimeException('محصول پس از تغییر موجودی یافت نشد.');
+    }
+
+    public function updateProductProduction(string $id, bool $readyToShip, mixed $shippingDaysValue, int $actorUserId): array
+    {
+        $shippingDays = $this->nonNegativeInt($shippingDaysValue, 'زمان ارسال');
+        if ($readyToShip) $shippingDays = 0;
+        if (!$this->getProduct($id)) throw new RuntimeException('محصول مورد نظر یافت نشد.', 404);
+        $stmt = $this->pdo->prepare(
+            'UPDATE products SET ready_to_ship=?,shipping_days=?,updated_by=?,version=version+1
+             WHERE id=? AND is_active=1 AND deleted_at IS NULL'
+        );
+        $stmt->execute([$readyToShip ? 1 : 0, $shippingDays, $actorUserId, $id]);
+        return $this->getProduct($id) ?? throw new RuntimeException('محصول پس از تغییر زمان تولید یافت نشد.');
     }
 
     public function createCategory(array $input, int $actorUserId): array
@@ -272,6 +297,7 @@ final class CatalogRepository
             'available'=>$stock > 0 && !empty($input['available']),'featured'=>!empty($input['featured']) ? 1 : 0,
             'isNew'=>!empty($input['isNew']) ? 1 : 0,'bestSeller'=>!empty($input['bestSeller']) ? 1 : 0,
             'customizable'=>!empty($input['customizable']) ? 1 : 0,'masonryRatio'=>$this->text($input['masonryRatio'] ?? '',32),
+            'artPreset'=>$this->text($input['artPreset'] ?? '',100),
             'image'=>$this->safeMediaUrl((string)($input['image'] ?? ''), true),'gallery'=>$gallery,
             'dimensions'=>$this->text($input['dimensions'] ?? '',255),'weight'=>$this->text($input['weight'] ?? '',120),
             'colors'=>$colors,'sizes'=>$sizes,'sizePrices'=>$sizePrices,'collections'=>$collections,
@@ -321,7 +347,7 @@ final class CatalogRepository
             'productType'=>$r['product_type'],'price'=>(int)$r['price_toman'],'oldPrice'=>$r['old_price_toman'] === null ? null : (int)$r['old_price_toman'],
             'stock'=>(int)$r['stock'],'available'=>(bool)$r['is_available'],'featured'=>(bool)$r['is_featured'],
             'isNew'=>(bool)$r['is_new'],'bestSeller'=>(bool)$r['is_best_seller'],'customizable'=>(bool)$r['is_customizable'],
-            'masonryRatio'=>$r['masonry_ratio'],'image'=>$r['image_url'],'gallery'=>$this->decode($r['gallery_json'],[]),
+            'masonryRatio'=>$r['masonry_ratio'],'image'=>$r['image_url'],'artPreset'=>$r['art_preset'],'gallery'=>$this->decode($r['gallery_json'],[]),
             'dimensions'=>$r['dimensions'],'weight'=>$r['weight'],'colors'=>$this->decode($r['colors_json'],[]),
             'sizes'=>$this->decode($r['sizes_json'],[]),'sizePrices'=>$this->decode($r['size_prices_json'],[]),
             'collections'=>$this->decode($r['collections_json'],[]),'description'=>$r['description'],'shippingNote'=>$r['shipping_note'],

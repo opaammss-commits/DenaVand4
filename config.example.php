@@ -24,6 +24,11 @@ return [
         'session_ttl_seconds' => 86400,
         'admin_2fa_ttl_seconds' => 300,
     ],
+    'media' => [
+        // Absolute path inside the public web root, e.g. /home/account/public_html/uploads/products
+        'product_upload_dir' => '/ABSOLUTE/PATH/TO/public_html/uploads/products',
+        'product_public_path' => '/uploads/products',
+    ],
     'sms' => [
         'provider' => 'disabled', // Set to generic_json for a provider accepting {to,sender,message} JSON
         'api_url' => '',

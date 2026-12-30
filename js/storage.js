@@ -1,7 +1,6 @@
 /**
  * DENAVAND — Storage Repository (API-Ready Boundary)
- * Abstracts prototype localStorage persistence so future PHP/MySQL endpoints
- * can replace these methods without touching UI components.
+ * Keeps UI-facing repositories stable while catalog records are loaded and mutated through PHP/MySQL.
  *
  * NOTE: Never use localStorage for real authentication tokens or payment data.
  */
@@ -21,6 +20,19 @@ import {
 } from '../data/admin-demo.js';
 import { DEFAULT_THEMES } from '../data/theme-defaults.js';
 import { DEFAULT_SEO_SETTINGS, DEFAULT_STATIC_PAGES_SEO } from './seo-engine.js';
+import {
+  createCatalogCategory,
+  createCatalogProduct,
+  deleteCatalogCategory,
+  deleteCatalogProduct,
+  fetchCatalogCategories,
+  fetchCatalogProducts,
+  updateCatalogCategory,
+  updateCatalogProduct,
+  updateCatalogProductInventory,
+  updateCatalogProductProduction,
+  uploadCatalogImage
+} from './catalog-client.js';
 
 const KEYS = {
   THEME_MODE: 'denavand_theme_mode',
@@ -52,6 +64,72 @@ const KEYS = {
   REG_POPUP_STATE: 'denavand_reg_popup_state',
   ACCOUNT: 'denavand_demo_account'
 };
+
+let catalogCache = {
+  loaded: false,
+  status: 'not_loaded',
+  message: '',
+  products: [],
+  categories: []
+};
+
+async function loadCatalogFromServer() {
+  const [productsResult, categoriesResult] = await Promise.all([
+    fetchCatalogProducts({ limit: 100 }),
+    fetchCatalogCategories()
+  ]);
+
+  const productsValid = productsResult.ok && Array.isArray(productsResult.data?.items);
+  const categoriesValid = categoriesResult.ok && Array.isArray(categoriesResult.data?.categories);
+  let allProducts = productsValid ? [...productsResult.data.items] : [];
+  let paginationFailed = false;
+  if (productsValid) {
+    const total = Number(productsResult.data?.total || allProducts.length);
+    for (let offset = 100; offset < total; offset += 100) {
+      const page = await fetchCatalogProducts({ limit: 100, offset });
+      if (!page.ok || !Array.isArray(page.data?.items)) {
+        paginationFailed = true;
+        break;
+      }
+      allProducts.push(...page.data.items);
+    }
+  }
+
+  if (productsValid && categoriesValid && !paginationFailed) {
+    catalogCache = {
+      loaded: true,
+      status: 'ready',
+      message: '',
+      products: allProducts,
+      categories: Array.isArray(categoriesResult.data?.categories) ? categoriesResult.data.categories : []
+    };
+    return { ok: true, status: 'ready' };
+  }
+
+  if (import.meta.env?.DEV) {
+    catalogCache = {
+      loaded: true,
+      status: 'preview',
+      message: productsResult.message || categoriesResult.message || 'بک‌اند کاتالوگ در دسترس نیست.',
+      products: readJSON(KEYS.PRODUCTS, INITIAL_PRODUCTS),
+      categories: readJSON(KEYS.CATEGORIES, INITIAL_CATEGORIES)
+    };
+    return { ok: false, status: 'preview', backendUnavailable: true, message: catalogCache.message };
+  }
+
+  catalogCache = {
+    loaded: true,
+    status: 'unavailable',
+    message: productsResult.message || categoriesResult.message || 'سرویس کاتالوگ در دسترس نیست.',
+    products: paginationFailed ? [] : allProducts,
+    categories: categoriesValid ? categoriesResult.data.categories : []
+  };
+  return { ok: false, status: 'unavailable', backendUnavailable: true, message: catalogCache.message };
+}
+
+function isLocalCatalogPreview() {
+  return import.meta.env?.DEV === true && catalogCache.status === 'preview';
+}
 
 function readJSON(key, fallback) {
   try {
@@ -92,11 +170,72 @@ export const Store = {
   },
   setThemeConfig: (cfg) => writeJSON(KEYS.THEME_CONFIG, cfg),
 
-  // Catalog
-  getProducts: () => readJSON(KEYS.PRODUCTS, INITIAL_PRODUCTS),
-  setProducts: (list) => writeJSON(KEYS.PRODUCTS, list),
-  getCategories: () => readJSON(KEYS.CATEGORIES, INITIAL_CATEGORIES),
-  setCategories: (list) => writeJSON(KEYS.CATEGORIES, list),
+  // Catalog — server-backed cache; LocalStorage is never the production source of truth.
+  loadCatalogFromServer,
+  getCatalogStatus: () => ({ status: catalogCache.status, message: catalogCache.message }),
+  getProducts: () => catalogCache.loaded
+    ? catalogCache.products
+    : (import.meta.env?.DEV ? readJSON(KEYS.PRODUCTS, INITIAL_PRODUCTS) : []),
+  getCategories: () => catalogCache.loaded
+    ? catalogCache.categories
+    : (import.meta.env?.DEV ? readJSON(KEYS.CATEGORIES, INITIAL_CATEGORIES) : []),
+  setProducts: (list) => {
+    catalogCache = { ...catalogCache, loaded: true, products: Array.isArray(list) ? list : [] };
+    return true;
+  },
+  setCategories: (list) => {
+    catalogCache = { ...catalogCache, loaded: true, categories: Array.isArray(list) ? list : [] };
+    return true;
+  },
+  uploadProductImage: async (dataUrl) => uploadCatalogImage(dataUrl),
+  createProduct: async (product) => {
+    if (isLocalCatalogPreview()) { catalogCache.products = [product, ...catalogCache.products]; return { ok: true, localPreview: true, data: { product } }; }
+    const result = await createCatalogProduct(product);
+    if (result.ok && result.data?.product) catalogCache.products = [result.data.product, ...catalogCache.products];
+    return result;
+  },
+  updateProduct: async (id, product) => {
+    if (isLocalCatalogPreview()) { catalogCache.products = catalogCache.products.map((item) => item.id === id ? product : item); return { ok: true, localPreview: true, data: { product } }; }
+    const result = await updateCatalogProduct(id, product);
+    if (result.ok && result.data?.product) catalogCache.products = catalogCache.products.map((item) => item.id === id ? result.data.product : item);
+    return result;
+  },
+  updateProductInventory: async (id, stock) => {
+    if (isLocalCatalogPreview()) { const product = catalogCache.products.find((item) => item.id === id); if (!product) return { ok: false, message: 'محصول یافت نشد.' }; const updated = { ...product, stock, available: stock > 0 }; catalogCache.products = catalogCache.products.map((item) => item.id === id ? updated : item); return { ok: true, localPreview: true, data: { product: updated } }; }
+    const result = await updateCatalogProductInventory(id, stock);
+    if (result.ok && result.data?.product) catalogCache.products = catalogCache.products.map((item) => item.id === id ? result.data.product : item);
+    return result;
+  },
+  updateProductProduction: async (id, values) => {
+    if (isLocalCatalogPreview()) { const product = catalogCache.products.find((item) => item.id === id); if (!product) return { ok: false, message: 'محصول یافت نشد.' }; const updated = { ...product, ...values }; catalogCache.products = catalogCache.products.map((item) => item.id === id ? updated : item); return { ok: true, localPreview: true, data: { product: updated } }; }
+    const result = await updateCatalogProductProduction(id, values);
+    if (result.ok && result.data?.product) catalogCache.products = catalogCache.products.map((item) => item.id === id ? result.data.product : item);
+    return result;
+  },
+  deleteProduct: async (id) => {
+    if (isLocalCatalogPreview()) { catalogCache.products = catalogCache.products.filter((item) => item.id !== id); return { ok: true, localPreview: true }; }
+    const result = await deleteCatalogProduct(id);
+    if (result.ok) catalogCache.products = catalogCache.products.filter((item) => item.id !== id);
+    return result;
+  },
+  createCategory: async (category) => {
+    if (isLocalCatalogPreview()) { const saved = { ...category, id: category.id || category.slug }; catalogCache.categories = [...catalogCache.categories, saved]; return { ok: true, localPreview: true, data: { category: saved } }; }
+    const result = await createCatalogCategory(category);
+    if (result.ok && result.data?.category) catalogCache.categories = [...catalogCache.categories, result.data.category];
+    return result;
+  },
+  updateCategory: async (id, category) => {
+    if (isLocalCatalogPreview()) { catalogCache.categories = catalogCache.categories.map((item) => item.id === id ? category : item); return { ok: true, localPreview: true, data: { category } }; }
+    const result = await updateCatalogCategory(id, category);
+    if (result.ok && result.data?.category) catalogCache.categories = catalogCache.categories.map((item) => item.id === id ? result.data.category : item);
+    return result;
+  },
+  deleteCategory: async (id) => {
+    if (isLocalCatalogPreview()) { catalogCache.categories = catalogCache.categories.filter((item) => item.id !== id); return { ok: true, localPreview: true }; }
+    const result = await deleteCatalogCategory(id);
+    if (result.ok) catalogCache.categories = catalogCache.categories.filter((item) => item.id !== id);
+    return result;
+  },
   getJournal: () => readJSON(KEYS.JOURNAL, INITIAL_JOURNAL),
   setJournal: (list) => writeJSON(KEYS.JOURNAL, list),
 

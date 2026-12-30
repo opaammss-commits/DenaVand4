@@ -1,9 +1,10 @@
 /**
  * DENAVAND — Complete Independent Admin Dashboard (13 Sections)
- * SaaS-style layout, clearly labeled demo data, real localStorage CRUD ready for PHP/MySQL.
+ * SaaS-style layout with role-aware access and server-backed catalog operations.
  */
 
 import { guardAdminAccess } from './admin-auth.js';
+import { getAuthSession } from './auth-client.js';
 import { Store } from './storage.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
 import { ICONS } from './icons.js';
@@ -67,7 +68,17 @@ function mountAdmin() {
   const root = document.getElementById('admin-app');
   if (!root) return;
 
-  const sectionMeta = ADMIN_SECTIONS.find((s) => s.id === activeSection) || ADMIN_SECTIONS[0];
+  const role = getAuthSession().user?.role || '';
+  const roleSections = {
+    owner: ADMIN_SECTIONS.map((section) => section.id),
+    order_manager: ['overview', 'orders', 'production-time', 'inventory', 'lasercalc'],
+    customer_support: ['overview', 'orders', 'customers', 'support-assistant']
+  };
+  const visibleSections = ADMIN_SECTIONS.filter((section) => (roleSections[role] || []).includes(section.id));
+  if (!visibleSections.some((section) => section.id === activeSection)) {
+    activeSection = visibleSections[0]?.id || 'overview';
+  }
+  const sectionMeta = visibleSections.find((s) => s.id === activeSection) || visibleSections[0] || ADMIN_SECTIONS[0];
   const mode = getThemeMode();
 
   root.innerHTML = `
@@ -81,7 +92,7 @@ function mountAdmin() {
           </a>
         </div>
         <nav class="admin-nav">
-          ${ADMIN_SECTIONS.map((s) => `
+          ${visibleSections.map((s) => `
             <button type="button" class="admin-nav-btn ${s.id === activeSection ? 'active' : ''}" data-admin-nav="${s.id}">
               ${s.icon}
               <span>${s.label}</span>
@@ -89,7 +100,7 @@ function mountAdmin() {
         </nav>
         <div class="admin-sidebar-foot">
           <a href="/index.html" class="btn btn-outline btn-sm btn-block">مشاهده فروشگاه</a>
-          <div class="text-muted" style="font-size:0.7rem;text-align:center;">داده‌های نمایشی · بدون احراز هویت سرور</div>
+          <div class="text-muted" style="font-size:0.7rem;text-align:center;">دسترسی احراز هویت‌شده · نقش: ${escapeHTML(role)}</div>
         </div>
       </aside>
 
@@ -777,8 +788,17 @@ function renderProductEditor(el, prod = null) {
     for (const f of files) {
       try {
         const dataUrl = await compressImageFile(f);
-        galleryItems.push({ src: dataUrl, alt: f.name.replace(/\.[^.]+$/, '') });
-        added++;
+        const alt = f.name.replace(/\.[^.]+$/, '');
+        const uploaded = await Store.uploadProductImage(dataUrl);
+        if (uploaded.ok && uploaded.data?.url) {
+          galleryItems.push({ src: uploaded.data.url, alt });
+          added++;
+        } else if (import.meta.env?.DEV) {
+          galleryItems.push({ src: dataUrl, alt });
+          added++;
+        } else {
+          showToast(uploaded.message || 'ذخیره تصویر روی سرور ناموفق بود.', 'error');
+        }
       } catch {
         showToast(`بارگذاری «${f.name}» ناموفق بود.`, 'error');
       }
@@ -807,7 +827,7 @@ function renderProductEditor(el, prod = null) {
   document.getElementById('pe-url-add-btn')?.addEventListener('click', () => {
     const inp = document.getElementById('pe-url-input');
     const url = inp.value.trim();
-    if (!url || !/^https?:\/\//i.test(url)) {
+    if (!url || !/^https:\/\//i.test(url)) {
       showToast('لطفاً یک لینک معتبر تصویر (با https://) وارد کنید.', 'error');
       return;
     }
@@ -828,7 +848,7 @@ function renderProductEditor(el, prod = null) {
   );
 
   // Save handler
-  document.getElementById('prod-editor-form')?.addEventListener('submit', (e) => {
+  document.getElementById('prod-editor-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const title = document.getElementById('pe-title').value.trim();
     const price = Number(document.getElementById('pe-price').value) || 0;
@@ -860,6 +880,19 @@ function renderProductEditor(el, prod = null) {
     if (isNew) collections.push('new');
     if (isBest) collections.push('popular');
     if (isCustom) collections.push('custom');
+
+    // Legacy browser-local data URLs are uploaded before any product JSON is sent to MySQL.
+    for (const item of galleryItems) {
+      if (typeof item.src === 'string' && item.src.startsWith('data:')) {
+        const uploaded = await Store.uploadProductImage(item.src);
+        if (uploaded.ok && uploaded.data?.url) {
+          item.src = uploaded.data.url;
+        } else if (!import.meta.env?.DEV) {
+          showToast(uploaded.message || 'ذخیره تصویر روی سرور ناموفق بود.', 'error');
+          return;
+        }
+      }
+    }
 
     const mainImage = galleryItems[0]?.src || '';
     const formattedGallery = galleryItems.map((g, i) => ({
@@ -924,9 +957,14 @@ function renderProductEditor(el, prod = null) {
       seo: prodSeo
     };
 
-    const list = Store.getProducts();
-    const next = isEdit ? list.map((p) => (p.id === prod.id ? entry : p)) : [entry, ...list];
-    const saved = Store.setProducts(next);
+    const saved = isEdit
+      ? await Store.updateProduct(prod.id, entry)
+      : await Store.createProduct(entry);
+
+    if (!saved.ok) {
+      showToast(saved.message || 'ذخیره محصول در پایگاه‌داده ناموفق بود.', 'error');
+      return;
+    }
 
     if (isEdit && prod.slug && finalSlug && prod.slug !== finalSlug && document.getElementById('pe-seo-redirect')?.checked) {
       const redirects = Store.getSeoRedirects();
@@ -937,11 +975,6 @@ function renderProductEditor(el, prod = null) {
         note: `تغییر نامک محصول ${title}`
       }, redirects);
       if (chk.ok) Store.setSeoRedirects([chk.normalized, ...redirects]);
-    }
-
-    if (!saved) {
-      showToast('حجم تصاویر در حافظه مرورگر پر شده است. لطفاً عکس‌های کمتری آپلود کنید.', 'error');
-      return;
     }
 
     showToast(isEdit ? 'تغییرات محصول با موفقیت ذخیره شد.' : `محصول «${title}» به فروشگاه اضافه شد.`, 'success');
@@ -1006,8 +1039,9 @@ function renderProductsSection(el) {
     })
   );
   el.querySelectorAll('[data-del-prod]').forEach((b) =>
-    b.addEventListener('click', () => {
-      Store.setProducts(Store.getProducts().filter((p) => p.id !== b.dataset.delProd));
+    b.addEventListener('click', async () => {
+      const result = await Store.deleteProduct(b.dataset.delProd);
+      if (!result.ok) { showToast(result.message || 'حذف محصول ناموفق بود.', 'error'); return; }
       showToast('محصول حذف شد.', 'info');
       renderProductsSection(el);
     })
@@ -1136,23 +1170,27 @@ function renderProductionTimeSection(el) {
     });
   });
 
-  el.querySelector('#pt-save-all-btn')?.addEventListener('click', () => {
+  el.querySelector('#pt-save-all-btn')?.addEventListener('click', async () => {
     const current = Store.getProducts();
-    const updated = current.map((p) => {
+    const updates = current.map((p) => {
       const cb = el.querySelector(`[data-pt-ready="${CSS.escape(p.id)}"]`);
       const inp = el.querySelector(`[data-pt-days="${CSS.escape(p.id)}"]`);
-      if (!cb && !inp) return p;
+      if (!cb && !inp) return null;
       const isReady = Boolean(cb?.checked);
       const rawDays = Math.max(0, Math.round(Number(inp?.value) || 0));
       const finalDays = isReady ? 0 : rawDays;
-      return {
-        ...p,
-        readyToShip: isReady || finalDays === 0,
-        shippingDays: finalDays
-      };
-    });
-    Store.setProducts(updated);
-    showToast('زمان تولید و ارسال همه محصولات ذخیره شد و در صفحات محصول اعمال می‌شود.', 'success');
+      if (Boolean(p.readyToShip) === (isReady || finalDays === 0) && Number(p.shippingDays || 0) === finalDays) return null;
+      return Store.updateProductProduction(p.id, { readyToShip: isReady || finalDays === 0, shippingDays: finalDays });
+    }).filter(Boolean);
+    if (!updates.length) { showToast('تغییری برای ذخیره وجود ندارد.', 'info'); return; }
+    const results = await Promise.all(updates);
+    if (results.some((result) => !result.ok)) {
+      await Store.loadCatalogFromServer();
+      showToast(results.find((result) => !result.ok)?.message || 'ذخیره زمان تولید برخی محصولات ناموفق بود.', 'error');
+      renderProductionTimeSection(el);
+      return;
+    }
+    showToast('زمان تولید و ارسال با موفقیت در پایگاه‌داده ذخیره شد.', 'success');
     renderProductionTimeSection(el);
   });
 }
@@ -1191,14 +1229,13 @@ function renderCategoriesSection(el) {
       </table>
     </div>`;
 
-  el.querySelector('#add-cat-form')?.addEventListener('submit', (e) => {
+  el.querySelector('#add-cat-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const list = Store.getCategories();
     const slug = sanitizeSlug(document.getElementById('cat-slug').value);
     if (!slug) { showToast('نامک معتبر وارد کنید.', 'error'); return; }
     if (list.some((c) => c.slug === slug)) { showToast('این نامک قبلاً ثبت شده است.', 'error'); return; }
-    list.push({
-      id: slug,
+    const result = await Store.createCategory({
       slug,
       name: document.getElementById('cat-name').value.trim(),
       description: document.getElementById('cat-desc').value.trim(),
@@ -1207,9 +1244,10 @@ function renderCategoriesSection(el) {
       layoutClass: 'cat-tile--std',
       parentId: null,
       order: list.length + 1,
+      filterAttributes: [],
       seo: {}
     });
-    Store.setCategories(list);
+    if (!result.ok) { showToast(result.message || 'ذخیره دسته‌بندی ناموفق بود.', 'error'); return; }
     showToast('دسته‌بندی جدید ذخیره شد.', 'success');
     renderCategoriesSection(el);
   });
@@ -1244,7 +1282,7 @@ function renderCategoriesSection(el) {
           </div>
         </form>
       `);
-      document.getElementById('cat-edit-form')?.addEventListener('submit', (e) => {
+      document.getElementById('cat-edit-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const newSlug = sanitizeSlug(document.getElementById('ce-slug').value);
         if (!newSlug) { showToast('نامک معتبر نیست.', 'error'); return; }
@@ -1279,6 +1317,8 @@ function renderCategoriesSection(el) {
           alts[newImg] = newAlt;
           Store.setSeoMediaAlts(alts);
         }
+        const saved = await Store.updateCategory(cat.id, updatedCat);
+        if (!saved.ok) { showToast(saved.message || 'ذخیره دسته‌بندی ناموفق بود.', 'error'); return; }
         if (cat.slug !== newSlug && document.getElementById('ce-redir')?.checked) {
           const redirects = Store.getSeoRedirects();
           const chk = validateRedirectRule({
@@ -1289,7 +1329,6 @@ function renderCategoriesSection(el) {
           }, redirects);
           if (chk.ok) Store.setSeoRedirects([chk.normalized, ...redirects]);
         }
-        Store.setCategories(list.map((x) => (x.id === cat.id ? updatedCat : x)));
         closeAdminModal();
         showToast('دسته‌بندی و تنظیمات سئو ذخیره شد.', 'success');
         renderCategoriesSection(el);
@@ -1312,7 +1351,9 @@ function renderCategoriesSection(el) {
           <button type="button" class="btn btn-primary btn-sm" id="del-cat-confirm">تأیید و حذف</button>
         </div>
       `);
-      document.getElementById('del-cat-confirm')?.addEventListener('click', () => {
+      document.getElementById('del-cat-confirm')?.addEventListener('click', async () => {
+        const deleted = await Store.deleteCategory(target.id);
+        if (!deleted.ok) { showToast(deleted.message || 'حذف دسته‌بندی ناموفق بود.', 'error'); return; }
         if (document.getElementById('del-cat-redir')?.checked) {
           const redirects = Store.getSeoRedirects();
           const chk = validateRedirectRule({
@@ -1323,7 +1364,6 @@ function renderCategoriesSection(el) {
           }, redirects);
           if (chk.ok) Store.setSeoRedirects([chk.normalized, ...redirects]);
         }
-        Store.setCategories(Store.getCategories().filter((c) => c.id !== target.id));
         closeAdminModal();
         showToast('دسته‌بندی حذف شد.', 'info');
         renderCategoriesSection(el);
@@ -1416,12 +1456,12 @@ function renderInventorySection(el) {
     </div>`;
 
   el.querySelectorAll('[data-inv-save]').forEach((btn) =>
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const id = btn.dataset.invSave;
       const val = Math.max(0, Number(el.querySelector(`[data-inv-input="${id}"]`).value) || 0);
-      const next = Store.getProducts().map((p) => (p.id === id ? { ...p, stock: val, available: val > 0 } : p));
-      Store.setProducts(next);
-      showToast('موجودی انبار به‌روزرسانی شد.', 'success');
+      const result = await Store.updateProductInventory(id, val);
+      if (!result.ok) { showToast(result.message || 'به‌روزرسانی موجودی ناموفق بود.', 'error'); return; }
+      showToast('موجودی انبار در پایگاه‌داده به‌روزرسانی شد.', 'success');
       renderInventorySection(el);
     })
   );

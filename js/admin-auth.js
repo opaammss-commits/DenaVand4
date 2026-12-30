@@ -7,6 +7,7 @@ import {
   verifyPhoneOtp
 } from './auth-client.js';
 import { escapeHTML } from './utils.js';
+import { Store } from './storage.js';
 
 const ADMIN_ROLES = new Set(['owner', 'customer_support', 'order_manager']);
 
@@ -17,7 +18,7 @@ export async function guardAdminAccess(mountAdmin) {
   const restored = await restoreServerSession();
   const session = getAuthSession();
   if (restored.ok && isServerAuthenticated() && ADMIN_ROLES.has(session.user?.role)) {
-    showDashboard(root, mountAdmin);
+    await showDashboard(root, mountAdmin);
     return;
   }
   if (session.authenticated) await logoutSession();
@@ -67,7 +68,7 @@ function showLogin(root, mountAdmin, error = '') {
       return;
     }
     if (result.ok && result.user && ADMIN_ROLES.has(result.user.role) && isServerAuthenticated()) {
-      showDashboard(root, mountAdmin);
+      await showDashboard(root, mountAdmin);
       return;
     }
     if (result.ok && result.user && !ADMIN_ROLES.has(result.user.role)) {
@@ -112,15 +113,31 @@ function showOtp(root, mobile, mountAdmin, error = '') {
     const result = await verifyPhoneOtp(mobile, code, { purpose: 'admin_login' });
     const session = getAuthSession();
     if (result.ok && result.data?.authenticated === true && isServerAuthenticated() && ADMIN_ROLES.has(session.user?.role)) {
-      showDashboard(root, mountAdmin);
+      await showDashboard(root, mountAdmin);
       return;
     }
     showOtp(root, mobile, mountAdmin, result.message || result.data?.message || 'کد تأیید معتبر نیست یا منقضی شده است.');
   });
 }
 
-function showDashboard(root, mountAdmin) {
+async function showDashboard(root, mountAdmin) {
+  const catalogResult = await Store.loadCatalogFromServer();
   mountAdmin();
+
+  if (!catalogResult.ok && ['unavailable', 'preview'].includes(catalogResult.status)) {
+    const main = document.querySelector('.admin-main');
+    if (main && !main.querySelector('#dnv-catalog-unavailable')) {
+      const banner = document.createElement('div');
+      banner.id = 'dnv-catalog-unavailable';
+      banner.className = 'notice-bar notice-bar--warn';
+      banner.setAttribute('role', 'alert');
+      banner.textContent = catalogResult.status === 'preview'
+        ? 'حالت پیش‌نمایش توسعه: تغییرات کاتالوگ فقط در حافظه مرورگر باقی می‌مانند و در پایگاه‌داده ذخیره نمی‌شوند.'
+        : (catalogResult.message || 'سرویس کاتالوگ در دسترس نیست؛ اطلاعات نمایشی جایگزین داده واقعی نمی‌شود.');
+      main.prepend(banner);
+    }
+  }
+
   const actions = document.querySelector('.admin-topbar-actions');
   if (!actions || actions.querySelector('#dnv-admin-logout')) return;
   const button = document.createElement('button');

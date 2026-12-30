@@ -1,4 +1,4 @@
-name: PHP Backend Validation
+name: Backend and Frontend Validation
 
 on:
   push:
@@ -6,12 +6,16 @@ on:
     paths:
       - "backend/php/**"
       - "backend/database/**"
+      - "js/**"
+      - "package.json"
       - "config.example.php"
       - ".github/workflows/php-backend.yml"
   pull_request:
     paths:
       - "backend/php/**"
       - "backend/database/**"
+      - "js/**"
+      - "package.json"
       - "config.example.php"
       - ".github/workflows/php-backend.yml"
 
@@ -19,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: php-backend-${{ github.head_ref || github.ref }}
+  group: php-backend-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -34,10 +38,11 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
           --health-interval=10s
           --health-timeout=5s
-          --health-retries=10
+          --health-start-period=30s
+          --health-retries=20
     env:
       DB_HOST: 127.0.0.1
       DB_NAME: denavand_test
@@ -67,7 +72,11 @@ jobs:
           node --check js/auth-client.js
           node --check js/admin-auth.js
           node --check js/admin.js
+          node --check js/app.js
+          node --check js/storage.js
           node --check js/catalog-client.js
+      - name: Install frontend dependencies and build
+        run: npm install --no-package-lock --no-audit --no-fund && npm run build
       - name: Run pure authentication validation tests
         run: php backend/php/tests/auth-validation.php
       - name: Apply core identity schema
