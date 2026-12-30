@@ -10,7 +10,7 @@ use Throwable;
 
 final class AuthController
 {
-    public function __construct(private AuthService $auth, private string $baseUrl) {}
+    public function __construct(private AuthService $auth, private string $baseUrl, private int $sessionTtl = 86400) {}
 
     public function register(): void
     {
@@ -41,6 +41,7 @@ final class AuthController
         $b = $this->body();
         try {
             $purpose = (string)($b['purpose'] ?? 'register');
+            $purpose = $purpose === 'reset_password' ? 'password_reset' : $purpose;
             $this->auth->requestOtp((string)($b['mobile'] ?? ''), $purpose, $this->ip());
             Router::json(200, ['ok' => true, 'message' => 'کد تأیید ارسال شد.']);
         } catch (Throwable $e) { $this->fail($e); }
@@ -52,11 +53,15 @@ final class AuthController
         $b = $this->body();
         try {
             $purpose = (string)($b['purpose'] ?? 'register');
-            if ($purpose !== 'admin_login') {
-                Router::json(200, ['ok' => true, 'verified' => false, 'message' => 'برای ثبت‌نام یا بازیابی رمز، کد هنگام تکمیل همان عملیات بررسی می‌شود.']);
+            $mappedPurpose = $purpose === 'reset_password' ? 'password_reset' : $purpose;
+            $code = (string)($b['code'] ?? $b['otpCode'] ?? '');
+            if ($mappedPurpose !== 'admin_login') {
+                $verified = in_array($mappedPurpose, ['register', 'password_reset'], true)
+                    && $this->auth->verifyOtpCode((string)($b['mobile'] ?? ''), $mappedPurpose, $code);
+                Router::json($verified ? 200 : 422, ['ok' => $verified, 'verified' => $verified, 'message' => $verified ? 'کد تأیید معتبر است.' : 'کد تأیید معتبر نیست یا منقضی شده است.']);
                 return;
             }
-            $result = $this->auth->completeAdminLogin((string)($b['mobile'] ?? ''), (string)($b['code'] ?? $b['otpCode'] ?? ''), $this->ip(), $this->agent());
+            $result = $this->auth->completeAdminLogin((string)($b['mobile'] ?? ''), $code, $this->ip(), $this->agent());
             $this->issueSession($result);
         } catch (Throwable $e) { $this->fail($e); }
     }
@@ -93,7 +98,7 @@ final class AuthController
         if ($token === '') throw new RuntimeException('نشست امن ایجاد نشد.');
         $secure = strtolower((string)parse_url($this->baseUrl, PHP_URL_SCHEME)) === 'https';
         setcookie('denavand_session', $token, [
-            'expires' => time() + 86400,
+            'expires' => time() + max(900, $this->sessionTtl),
             'path' => '/',
             'secure' => $secure,
             'httponly' => true,
