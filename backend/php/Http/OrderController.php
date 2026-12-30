@@ -52,6 +52,13 @@ final class OrderController
         catch(Throwable $e){$this->fail($e);}
     }
 
+    public function adminVerifyManualPayment(string $id): void
+    {
+        $this->auth->verifySameOrigin();$actor=$this->auth->requireAdminPermission('payments.verify_manual');
+        try{$body=$this->body();$order=$this->orders->verifyManualPayment($id,(int)$actor['userId'],$actor['ip']??null,(string)($body['referenceId']??''),(string)($body['note']??''));Router::json(200,['ok'=>true,'order'=>$order]);}
+        catch(Throwable $e){$this->fail($e);}
+    }
+
     public function adminCustomers(): void
     {
         $this->auth->requireAdminPermission('customers.read');
