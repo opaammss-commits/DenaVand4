@@ -5,11 +5,13 @@ require_once __DIR__ . '/autoload.php';
 
 use Denavand\Auth\AuthMiddleware;
 use Denavand\Auth\AuthService;
+use Denavand\Catalog\CatalogRepository;
 use Denavand\Auth\DisabledSmsProvider;
 use Denavand\Auth\JsonHttpSmsProvider;
 use Denavand\Config;
 use Denavand\Database;
 use Denavand\Http\AuthController;
+use Denavand\Http\CatalogController;
 use Denavand\Http\Router;
 
 $config = Config::load();
@@ -54,6 +56,8 @@ $adminChallengeTtl = max(60, (int) $config->get('security.admin_2fa_ttl_seconds'
 $auth = new AuthService($pdo, $sms, $appKey, $sessionTtl, $adminChallengeTtl);
 $authController = new AuthController($auth, $baseUrl, $sessionTtl);
 $authMiddleware = new AuthMiddleware($auth, $baseUrl);
+$catalogRepository = new CatalogRepository($pdo);
+$catalogController = new CatalogController($catalogRepository, $authMiddleware);
 
 $router->add('POST', '/api/auth/register', static fn () => $authController->register());
 $router->add('POST', '/api/auth/login', static fn () => $authController->login());
@@ -63,4 +67,15 @@ $router->add('POST', '/api/auth/password/reset', static fn () => $authController
 $router->add('POST', '/api/auth/phone/request-otp', static fn () => $authController->requestOtp());
 $router->add('POST', '/api/auth/phone/verify-otp', static fn () => $authController->verifyOtp());
 
-return ['config' => $config, 'pdo' => $pdo, 'router' => $router, 'auth' => $auth, 'authMiddleware' => $authMiddleware];
+$router->add('GET', '/api/catalog/products', static fn () => $catalogController->publicProducts());
+$router->add('GET', '/api/catalog/products/{id}', static fn (array $p) => $catalogController->publicProduct($p['id']));
+$router->add('GET', '/api/catalog/categories', static fn () => $catalogController->publicCategories());
+$router->add('GET', '/api/admin/catalog/products', static fn () => $catalogController->adminProducts());
+$router->add('POST', '/api/admin/catalog/products', static fn () => $catalogController->adminCreateProduct());
+$router->add('PUT', '/api/admin/catalog/products/{id}', static fn (array $p) => $catalogController->adminUpdateProduct($p['id']));
+$router->add('DELETE', '/api/admin/catalog/products/{id}', static fn (array $p) => $catalogController->adminDeleteProduct($p['id']));
+$router->add('POST', '/api/admin/catalog/categories', static fn () => $catalogController->adminCreateCategory());
+$router->add('PUT', '/api/admin/catalog/categories/{id}', static fn (array $p) => $catalogController->adminUpdateCategory($p['id']));
+$router->add('DELETE', '/api/admin/catalog/categories/{id}', static fn (array $p) => $catalogController->adminDeleteCategory($p['id']));
+
+return ['config' => $config, 'pdo' => $pdo, 'router' => $router, 'auth' => $auth, 'authMiddleware' => $authMiddleware, 'catalog' => $catalogRepository];
