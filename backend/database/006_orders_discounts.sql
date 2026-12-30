@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS order_items (
  line_subtotal_toman BIGINT UNSIGNED NOT NULL,
  line_discount_toman BIGINT UNSIGNED NOT NULL DEFAULT 0,
  line_total_toman BIGINT UNSIGNED NOT NULL,
+ inventory_state ENUM('none','reserved','committed','released') NOT NULL DEFAULT 'none',
  product_snapshot JSON NOT NULL,
  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
  PRIMARY KEY(id),
@@ -182,3 +183,22 @@ INSERT IGNORE INTO discount_settings(id,settings_json) VALUES(1,JSON_OBJECT(
  'allowStacking',false,'maxStackedDiscounts',2,'stackMode','sequential','preventAlreadyDiscounted',true
 ));
 INSERT IGNORE INTO checkout_settings(id,is_configured,allow_guest_checkout) VALUES(1,0,1);
+
+CREATE TABLE IF NOT EXISTS product_inventory_movements (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+ product_id VARCHAR(64) NOT NULL,
+ order_id VARCHAR(64) NOT NULL,
+ order_item_id BIGINT UNSIGNED NOT NULL,
+ movement_type ENUM('order_reserve','order_release') NOT NULL,
+ quantity_delta INT NOT NULL,
+ actor_user_id BIGINT UNSIGNED NULL,
+ note VARCHAR(255) NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(id),
+ KEY idx_inventory_movement_product(product_id,created_at),
+ KEY idx_inventory_movement_order(order_id,created_at),
+ CONSTRAINT fk_inventory_movement_product FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE RESTRICT,
+ CONSTRAINT fk_inventory_movement_order FOREIGN KEY(order_id) REFERENCES orders(id) ON DELETE CASCADE,
+ CONSTRAINT fk_inventory_movement_item FOREIGN KEY(order_item_id) REFERENCES order_items(id) ON DELETE CASCADE,
+ CONSTRAINT fk_inventory_movement_actor FOREIGN KEY(actor_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
