@@ -487,10 +487,30 @@ export function initCheckoutPage() {
               <div class="summary-row"><span>شناسه تراکنش</span><strong class="mono">${escapeHTML(String(payRes.transactionId || '—'))}</strong></div>
               <div class="notice-bar notice-bar--warn" role="status" style="margin-top:1rem;">${escapeHTML(payRes.message || 'در صورت ادامه وضعیت، با پشتیبانی فروشگاه تماس بگیرید.')}</div>
               <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1.25rem;">
-                <a href="/pages/account.html" class="btn btn-primary btn-sm">پیگیری سفارش‌ها</a>
+                <button type="button" id="co-check-payment-status" class="btn btn-primary btn-sm">استعلام وضعیت پرداخت</button>
+                <a href="/pages/account.html" class="btn btn-outline btn-sm">پیگیری سفارش‌ها</a>
                 <a href="/pages/shop.html" class="btn btn-outline btn-sm">بازگشت به فروشگاه</a>
               </div>
             </div>`;
+          root.querySelector('#co-check-payment-status')?.addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            const statusRes = await fetchPaymentVerificationStatus({ orderId: payRes.orderId, tx: payRes.transactionId });
+            button.disabled = false;
+            if (statusRes.ok && statusRes.verifiedByServer && statusRes.paymentStatus === 'paid') {
+              Store.setAppliedCoupons([]);
+              clearCart();
+              try { sessionStorage.removeItem('denavand_checkout_order_key'); } catch {}
+              root.innerHTML = `<div class="panel" style="border-color:var(--status-success);"><h2>پرداخت با موفقیت تأیید شد</h2><p>شماره سفارش: <strong class="mono">${escapeHTML(statusRes.orderId)}</strong></p><p>شماره مرجع: <strong class="mono">${escapeHTML(statusRes.referenceId)}</strong></p><p>مبلغ تأییدشده: <strong>${formatToman(statusRes.amountToman)}</strong></p><a href="/pages/account.html" class="btn btn-primary btn-sm">مشاهده سفارش‌ها</a></div>`;
+            } else if (statusRes.ok && statusRes.paymentStatus === 'pending') {
+              showToast('درگاه هنوز نتیجه قطعی اعلام نکرده است؛ از پرداخت مجدد خودداری کنید.', 'info');
+            } else if (statusRes.ok && ['failed','cancelled','amount_mismatch'].includes(statusRes.paymentStatus)) {
+              showToast('پرداخت تأیید نشد. می‌توانید صفحه را تازه‌سازی کرده و دوباره تلاش کنید.', 'error');
+              const retry = document.createElement('button');retry.type='button';retry.className='btn btn-secondary btn-sm';retry.textContent='تلاش مجدد';retry.addEventListener('click',()=>window.location.reload());button.parentElement.appendChild(retry);
+            } else {
+              showToast(statusRes.message || 'استعلام وضعیت پرداخت ناموفق بود.', 'error');
+            }
+          });
           root.scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
         }
