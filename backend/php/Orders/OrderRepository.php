@@ -63,11 +63,13 @@ final class OrderRepository
             elseif(str_starts_with($paymentMethod,'gateway:')){$gatewayId=(int)substr($paymentMethod,8);$q=$this->pdo->prepare("SELECT id FROM payment_gateways WHERE id=? AND is_enabled=1 AND connection_status='connected' LIMIT 1");$q->execute([$gatewayId]);if(!$q->fetchColumn())throw new RuntimeException('درگاه انتخاب‌شده فعال یا متصل نیست.',409);}
             $q=$this->pdo->prepare("INSERT INTO orders(id,idempotency_key,customer_id,user_id,customer_name,customer_mobile,customer_email,province,city,shipping_address,postal_code,customer_note,shipping_method,shipping_cost_toman,subtotal_toman,discount_toman,total_toman,total_quantity,status,payment_status,payment_method,payment_gateway_id,discount_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending_payment','pending',?,?,?)");
             $q->execute([$orderId,$key,$customerId,$user?(int)$user['id']:null,$customer['name'],$customer['mobile'],$customer['email']?:null,$customer['province'],$customer['city'],$customer['address'],$customer['postalCode'],$customer['note']?:null,$shippingMethod,$shippingCost,$discount['rawSubtotal'],$discount['totalDiscount'],$total,$discount['totalQuantity'],$paymentMethod,$gatewayId,json_encode($discount['appliedDiscounts'],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
-            $insert=$this->pdo->prepare('INSERT INTO order_items(order_id,product_id,product_code,product_title,variant_key,variant_json,quantity,unit_price_toman,line_subtotal_toman,line_discount_toman,line_total_toman,product_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
+            $insert=$this->pdo->prepare('INSERT INTO order_items(order_id,product_id,product_code,product_title,variant_key,variant_json,quantity,unit_price_toman,line_subtotal_toman,line_discount_toman,line_total_toman,inventory_state,product_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)');
+            $movement=$this->pdo->prepare('INSERT INTO product_inventory_movements(product_id,order_id,order_item_id,movement_type,quantity_delta,actor_user_id,note) VALUES(?,?,?,\'order_reserve\',?,?,?)');
             foreach($discount['lines'] as $line){
                 $variant=['color'=>$line['color'],'size'=>$line['size'],'customText'=>$line['customText']];
                 $snapshot=['id'=>$line['product']['id'],'code'=>$line['product']['code'],'title'=>$line['product']['title'],'image'=>$line['rawProduct']['image_url']??null,'category'=>$line['product']['category'],'price'=>(int)$line['unitPrice']];
-                $insert->execute([$orderId,$line['product']['id'],$line['product']['code'],$line['product']['title'],$line['variantKey'],json_encode($variant,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$line['qty'],$line['unitPrice'],$line['lineSubtotal'],$line['lineDiscount'],max(0,$line['lineSubtotal']-$line['lineDiscount']),json_encode($snapshot,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
+                $insert->execute([$orderId,$line['product']['id'],$line['product']['code'],$line['product']['title'],$line['variantKey'],json_encode($variant,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$line['qty'],$line['unitPrice'],$line['lineSubtotal'],$line['lineDiscount'],max(0,$line['lineSubtotal']-$line['lineDiscount']),$line['inventoryReserved']?'reserved':'none',json_encode($snapshot,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
+                if($line['inventoryReserved']){$itemId=(int)$this->pdo->lastInsertId();$stockUpdate=$this->pdo->prepare('UPDATE products SET stock=stock-?,version=version+1 WHERE id=? AND stock>=? AND is_active=1 AND deleted_at IS NULL');$stockUpdate->execute([$line['qty'],$line['product']['id'],$line['qty']]);if($stockUpdate->rowCount()!==1)throw new RuntimeException('موجودی محصول هم‌زمان تغییر کرده است؛ سبد خرید را تازه‌سازی کنید.',409);$movement->execute([$line['product']['id'],$orderId,$itemId,-$line['qty'],$user?(int)$user['id']:null,'رزرو موجودی برای سفارش']);}
             }
             $this->discounts->recordRedemptions($orderId,$customerId,$customer['mobile'],$discount['appliedDiscounts']);
             $q=$this->pdo->prepare("INSERT INTO order_status_history(order_id,old_status,new_status,note,actor_user_id,ip_address) VALUES(?,NULL,'pending_payment','سفارش در انتظار پرداخت ثبت شد.',?,?)");
@@ -121,12 +123,16 @@ final class OrderRepository
             if(!$row)throw new RuntimeException('سفارش یافت نشد.',404);
             $old=(string)$row['status'];if(!in_array($next,$allowed[$old]??[],true))throw new RuntimeException('تغییر وضعیت انتخاب‌شده مجاز نیست.',409);
             if($next==='processing'&&$row['payment_status']!=='paid')throw new RuntimeException('سفارش تا پیش از تأیید پرداخت وارد تولید نمی‌شود.',409);
-            if($next==='cancelled')$this->discounts->releaseRedemptions($id);
+            if($next==='cancelled'){$this->releaseInventoryReservations($id,$actorId);$this->discounts->releaseRedemptions($id);}
             $q=$this->pdo->prepare('UPDATE orders SET status=? WHERE id=?');$q->execute([$next,$id]);
             $q=$this->pdo->prepare('INSERT INTO order_status_history(order_id,old_status,new_status,note,actor_user_id,ip_address) VALUES(?,?,?,?,?,?)');$q->execute([$id,$old,$next,$this->text($note,500),$actorId,$ip]);
             $this->pdo->commit();return $this->getOrder($id)??[];
         }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
+
+    public function commitInventoryReservations(string $orderId): void { $q=$this->pdo->prepare(\"UPDATE order_items SET inventory_state='committed' WHERE order_id=? AND inventory_state='reserved'\");$q->execute([$orderId]); }
+
+    private function releaseInventoryReservations(string $orderId,int $actorId): void { $q=$this->pdo->prepare(\"SELECT id,product_id,quantity FROM order_items WHERE order_id=? AND inventory_state='reserved' FOR UPDATE\");$q->execute([$orderId]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);$update=$this->pdo->prepare('UPDATE products SET stock=stock+?,version=version+1 WHERE id=?');$movement=$this->pdo->prepare(\"INSERT INTO product_inventory_movements(product_id,order_id,order_item_id,movement_type,quantity_delta,actor_user_id,note) VALUES(?,?,?,'order_release',?,?,?)\");foreach($rows as $row){$qty=(int)$row['quantity'];$update->execute([$qty,(string)$row['product_id']]);$movement->execute([(string)$row['product_id'],$orderId,(int)$row['id'],$qty,$actorId,'آزادسازی موجودی سفارش لغوشده']);}$q=$this->pdo->prepare(\"UPDATE order_items SET inventory_state='released' WHERE order_id=? AND inventory_state='reserved'\");$q->execute([$orderId]); }
 
     public function verifyManualPayment(string $id,int $actorId,?string $ip,string $reference,string $note=''): array
     {
@@ -138,6 +144,7 @@ final class OrderRepository
             if($row['payment_method']!=='card-transfer'||$row['payment_status']!=='pending'||$row['status']!=='pending_payment')throw new RuntimeException('این سفارش در وضعیت قابل تأیید دستی پرداخت نیست.',409);
             $duplicate=$this->pdo->prepare('SELECT id FROM orders WHERE manual_payment_reference=? AND id<>? LIMIT 1 FOR UPDATE');$duplicate->execute([$reference,$id]);if($duplicate->fetchColumn())throw new RuntimeException('این شماره پیگیری قبلاً برای سفارش دیگری ثبت شده است.',409);
             $amount=(int)$row['total_toman'];if($amount<1||$amount>900000000000000)throw new RuntimeException('مبلغ سفارش برای تأیید دستی معتبر نیست.',409);
+            $this->commitInventoryReservations($id);
             $q=$this->pdo->prepare("UPDATE orders SET payment_status='paid',status='paid',payment_reference_id=?,manual_payment_reference=?,paid_amount_irr=?,paid_at=UTC_TIMESTAMP() WHERE id=? AND payment_status='pending'");
             try{$q->execute([$reference,$reference,$amount*10,$id]);}catch(PDOException $e){if((string)$e->getCode()==='23000')throw new RuntimeException('این شماره پیگیری قبلاً ثبت شده است.',409);throw $e;}if($q->rowCount()!==1)throw new RuntimeException('وضعیت پرداخت هم‌زمان تغییر کرده است.',409);
             $q=$this->pdo->prepare("INSERT INTO order_status_history(order_id,old_status,new_status,note,actor_user_id,ip_address) VALUES(?,'pending_payment','paid',?,?,?)");
@@ -159,10 +166,11 @@ final class OrderRepository
         $keys=array_keys($ids);$marks=implode(',',array_fill(0,count($keys),'?'));
         $q=$this->pdo->prepare("SELECT p.*,c.slug category_slug FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id IN ($marks) AND p.is_active=1 AND p.deleted_at IS NULL AND p.is_available=1 FOR UPDATE");$q->execute($keys);
         $products=[];foreach($q->fetchAll(PDO::FETCH_ASSOC) as $p)$products[(string)$p['id']]=$p;
-        $lines=[];
+        $lines=[];$remainingStock=[];
         foreach($raw as $item){
             $id=(string)$item['productId'];$p=$products[$id]??null;if(!$p)throw new RuntimeException('یکی از کالاهای سبد خرید دیگر قابل سفارش نیست.',409);
             $qty=(int)($item['qty']??0);if($qty<1||$qty>99)throw new InvalidArgumentException('تعداد یکی از کالاها معتبر نیست.');
+            if(!array_key_exists($id,$remainingStock))$remainingStock[$id]=(int)$p['stock'];$readyToShip=(bool)$p['ready_to_ship'];if($remainingStock[$id]>0&&$qty>$remainingStock[$id])throw new RuntimeException('تعداد انتخاب‌شده از موجودی قابل ارسال بیشتر است.',409);if($remainingStock[$id]===0&&$readyToShip)throw new RuntimeException('موجودی آماده ارسال این محصول به پایان رسیده است.',409);$inventoryReserved=$remainingStock[$id]>0;if($inventoryReserved)$remainingStock[$id]-=$qty;
             $variant=(string)($item['variantKey']??'');$parts=explode('|',$variant,4);
             $color=$this->text($item['color']??($parts[1]??''),80);$size=$this->text($item['size']??($parts[2]??''),80);$custom=$this->text($item['customText']??($parts[3]??''),120);if($custom!==''&&!(bool)$p['is_customizable'])throw new RuntimeException('این محصول امکان شخصی‌سازی متنی ندارد.',409);
             $sizePrices=json_decode((string)$p['size_prices_json'],true)?:[];$sizes=json_decode((string)$p['sizes_json'],true)?:[];$colors=json_decode((string)$p['colors_json'],true)?:[];if($sizes&&$size!==''&&!in_array($size,$sizes,true))throw new RuntimeException('اندازه انتخاب‌شده برای این محصول معتبر نیست.',409);if($colors){$allowedColors=array_map(static fn($v)=>is_array($v)?(string)($v['name']??''):(string)$v,$colors);if($color!==''&&!in_array($color,$allowedColors,true))throw new RuntimeException('رنگ انتخاب‌شده برای این محصول معتبر نیست.',409);}$price=(int)$p['price_toman'];
@@ -171,7 +179,7 @@ final class OrderRepository
             $variantKey=$variant!==''?$variant:$id.'|'.$color.'|'.$size.'|'.$custom;
             $lineSubtotal=$price*$qty;
             $product=['id'=>$id,'code'=>(string)$p['code'],'title'=>(string)$p['title'],'category'=>(string)$p['category_id'],'price'=>(int)$p['price_toman'],'oldPrice'=>$p['old_price_toman']===null?null:(int)$p['old_price_toman']];
-            $lines[]=['product'=>$product,'variantKey'=>$variantKey,'color'=>$color,'size'=>$size,'customText'=>$custom,'qty'=>$qty,'unitPrice'=>$price,'lineSubtotal'=>$lineSubtotal,'remainingLineTotal'=>$lineSubtotal,'lineDiscount'=>0,'alreadyDiscounted'=>$p['old_price_toman']!==null&&(int)$p['old_price_toman']>$price,'appliedCampaigns'=>[],'rawProduct'=>$p];
+            $lines[]=['product'=>$product,'variantKey'=>$variantKey,'color'=>$color,'size'=>$size,'customText'=>$custom,'qty'=>$qty,'unitPrice'=>$price,'lineSubtotal'=>$lineSubtotal,'remainingLineTotal'=>$lineSubtotal,'lineDiscount'=>0,'alreadyDiscounted'=>$p['old_price_toman']!==null&&(int)$p['old_price_toman']>$price,'appliedCampaigns'=>[],'rawProduct'=>$p,'inventoryReserved'=>$inventoryReserved];
         }
         return $lines;
     }
