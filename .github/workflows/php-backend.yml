@@ -36,3 +36,4 @@ jobs:
             php -l "$file"
           done
           php -l config.example.php
+          php backend/php/tests/auth-validation.php
