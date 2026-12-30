@@ -65,7 +65,7 @@ final class MediaStorageService
         }
         $guard = rtrim($this->uploadDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.htaccess';
         if (!is_file($guard)) {
-            $rules = "Options -Indexes\\n<FilesMatch \"\\\\.(php|phtml|phar|php[0-9]*)$\">\\nRequire all denied\\n</FilesMatch>\\n";
+            $rules = "Options -Indexes\n<FilesMatch "\\.(php|phtml|phar|php[0-9]*)$">\nRequire all denied\n</FilesMatch>\n";
             if (file_put_contents($guard, $rules, LOCK_EX) === false) {
                 throw new RuntimeException('امکان ایمن‌سازی مسیر آپلود تصاویر وجود ندارد.', 503);
             }
