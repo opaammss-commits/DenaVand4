@@ -82,6 +82,7 @@ final class DiscountService
                 if(!is_array($coupon))continue;
                 $code=$this->normalizeCode((string)($coupon['code']??''));if($code==='')continue;
                 if(isset($keep[$code]))continue;$keep[$code]=true;
+                $owner=$this->pdo->prepare('SELECT campaign_id FROM discount_coupons WHERE code=? LIMIT 1 FOR UPDATE');$owner->execute([$code]);$ownerId=$owner->fetchColumn();if($ownerId!==false&&(string)$ownerId!==$id)throw new RuntimeException('این کد تخفیف قبلاً به کمپین دیگری اختصاص یافته است.',409);
                 $q=$this->pdo->prepare('INSERT INTO discount_coupons(campaign_id,code,is_active,max_usage,used_count) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE campaign_id=VALUES(campaign_id),is_active=VALUES(is_active),max_usage=VALUES(max_usage)');
                 $q->execute([$id,$code,($coupon['active']??true)!==false?1:0,max(0,(int)($coupon['maxUsage']??0)),$used[$code]??0]);
             }
@@ -113,7 +114,8 @@ final class DiscountService
             $q=$this->pdo->prepare("SELECT * FROM discount_coupons WHERE campaign_id IN ($marks) FOR UPDATE");$q->execute($ids);
             foreach($q->fetchAll(PDO::FETCH_ASSOC) as $coupon){$campaigns[(string)$coupon['campaign_id']]['coupons'][]=['code'=>$coupon['code'],'active'=>(bool)$coupon['is_active'],'maxUsage'=>(int)$coupon['max_usage'],'usedCount'=>(int)$coupon['used_count']];}
         }
-        $settings=$this->getSettings();
+        $settingsRow=$this->pdo->query('SELECT settings_json FROM discount_settings WHERE id=1 FOR UPDATE')->fetch(PDO::FETCH_ASSOC);$settings=$this->decode($settingsRow['settings_json']??null,['allowStacking'=>false,'maxStackedDiscounts'=>2,'stackMode'=>'sequential','preventAlreadyDiscounted'=>true]);
+        $settings['allowStacking']=(bool)($settings['allowStacking']??false);$settings['maxStackedDiscounts']=max(1,min(10,(int)($settings['maxStackedDiscounts']??2)));$settings['stackMode']=($settings['stackMode']??'sequential')==='additive'?'additive':'sequential';$settings['preventAlreadyDiscounted']=($settings['preventAlreadyDiscounted']??true)!==false;
         $rawSubtotal=array_sum(array_map(fn($l)=>(int)$l['lineSubtotal'],$lines));
         $totalQty=array_sum(array_map(fn($l)=>(int)$l['qty'],$lines));
         $rejected=[];$candidates=[];
@@ -137,7 +139,7 @@ final class DiscountService
             if($qty<(int)$foundCampaign['minQuantity']){$rejected[]=['code'=>$code,'reasonCode'=>'min_qty','message'=>'تعداد کالاهای مشمول کمتر از حداقل لازم است.'];continue;}
             $candidates[]=['campaign'=>$foundCampaign,'coupon'=>$foundCoupon,'automatic'=>false,'code'=>$code];
         }
-        usort($candidates,static function($a,$b){$p=((int)$a['campaign']['priority'])<=>((int)$b['campaign']['priority']);return $p!==0?$p:((int)!$a['automatic'])<=>((int)!$b['automatic']);});
+        usort($candidates,static function($a,$b){$p=((int)$a['campaign']['priority'])<=>((int)$b['campaign']['priority']);return $p!==0?$p:((int)$a['automatic'])<=>((int)$b['automatic']);});
         $applied=[];
         foreach($candidates as $candidate){
             $c=$candidate['campaign'];$automatic=$candidate['automatic'];$code=$candidate['code'];
