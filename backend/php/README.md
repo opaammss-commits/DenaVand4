@@ -81,3 +81,11 @@ GitHub Actions runs PHP 8.2 syntax checks and the Vite production build for feat
 The frontend CI install uses npm's legacy peer resolution only to accommodate the repository's pre-existing optional Vite/esbuild peer range mismatch; this does not change or suppress runtime build errors.
 
 CI also applies the core authentication migration to a temporary MariaDB 10.11 service and checks that all four identity/session tables are created.
+
+### Server-side role policy
+
+- `owner`: full permission set.
+- `customer_support`: customer read/support and order read; cannot change order status.
+- `order_manager`: order read/status updates, product read, inventory and production management, and LaserCalc read access.
+
+Admin SMS verification is bound to the password factor: the password is re-verified when the one-time code is submitted. The dashboard is loaded only after the server's RBAC-guarded admin session endpoint confirms an allowed role.
