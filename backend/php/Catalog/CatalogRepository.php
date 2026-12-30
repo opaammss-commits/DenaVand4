@@ -345,7 +345,7 @@ final class CatalogRepository
             'id'=>(string)$r['id'],'code'=>(string)$r['code'],'slug'=>(string)$r['slug'],'title'=>(string)$r['title'],
             'category'=>(string)$r['category_id'],'material'=>$r['material'],'materialLabel'=>$r['material_label'],
             'productType'=>$r['product_type'],'price'=>(int)$r['price_toman'],'oldPrice'=>$r['old_price_toman'] === null ? null : (int)$r['old_price_toman'],
-            'stock'=>(int)$r['stock'],'available'=>(bool)$r['is_available'],'featured'=>(bool)$r['is_featured'],
+            'stock'=>(int)$r['stock'],'available'=>(bool)$r['is_available']&&(!(bool)$r['ready_to_ship']||(int)$r['stock']>0),'featured'=>(bool)$r['is_featured'],
             'isNew'=>(bool)$r['is_new'],'bestSeller'=>(bool)$r['is_best_seller'],'customizable'=>(bool)$r['is_customizable'],
             'masonryRatio'=>$r['masonry_ratio'],'image'=>$r['image_url'],'artPreset'=>$r['art_preset'],'gallery'=>$this->decode($r['gallery_json'],[]),
             'dimensions'=>$r['dimensions'],'weight'=>$r['weight'],'colors'=>$this->decode($r['colors_json'],[]),
