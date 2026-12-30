@@ -12,7 +12,7 @@ final class AuthMiddleware
     private const ROLE_PERMISSIONS = [
         'owner' => ['*'],
         'customer_support' => ['orders.read', 'customers.read', 'customers.update', 'support.manage', 'lasercalc.view'],
-        'order_manager' => ['orders.read', 'orders.update_status', 'products.read', 'inventory.read', 'lasercalc.view'],
+        'order_manager' => ['orders.read', 'orders.update_status', 'products.read', 'inventory.read', 'inventory.manage', 'production.manage', 'lasercalc.view'],
     ];
 
     public function __construct(private AuthService $auth, private string $baseUrl) {}
