@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/autoload.php';
 
+use Denavand\Auth\AuthMiddleware;
 use Denavand\Catalog\CatalogRepository;
 use Denavand\Catalog\MediaStorageService;
 
@@ -116,6 +117,12 @@ $catalog->deleteCategory($category['id'], $actorId);
 $catalog->deleteProduct($product['id'], $actorId);
 if ($catalog->getProduct($product['id']) !== null) {
     throw new RuntimeException('Soft-deleted product remained publicly visible.');
+}
+
+if (!AuthMiddleware::roleCan('order_manager', 'inventory.manage')
+    || !AuthMiddleware::roleCan('order_manager', 'production.manage')
+    || AuthMiddleware::roleCan('customer_support', 'inventory.manage')) {
+    throw new RuntimeException('Inventory/production role policy test failed.');
 }
 
 $uploadDir = sys_get_temp_dir() . '/denavand-upload-' . bin2hex(random_bytes(6));
