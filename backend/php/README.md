@@ -1,42 +1,74 @@
-# DENAVAND — PHP Payment Gateway Architecture
+# DENAVAND PHP Backend — Core & Authentication
 
-This directory contains the server-side PHP adapter architecture and MySQL/MariaDB schema designed to sit **outside the public web root**. It is **not** executed or bundled by Vite in the preview environment.
+PHP 8.2+, MySQL/MariaDB, shared-hosting compatible. No Composer, Node.js, Docker or SSH is required on the production host.
 
-## 1. Database Migration
-Run `/backend/database/001_payment_gateways.sql` against your MySQL 8.0+ or MariaDB 10.6+ database.
-Uncomment and adapt the `ALTER TABLE orders` block to match your existing `orders` table schema.
+## Deployment layout
 
-## 2. Environment Variable
-Generate a 32-byte random key and place it **only** in your server environment (never in frontend code or `VITE_*`):
+Keep the repository's public files in the web document root. The `backend/` directory may remain beside `api/` because PHP includes it; direct HTTP access to backend files is denied by `backend/php/.htaccess` and `backend/database/.htaccess`. Do not move `backend/` without updating the include path in `api/index.php`.
 
-```bash
-php -r "echo base64_encode(random_bytes(32)) . PHP_EOL;"
+The root `.htaccess` routes `/api/*` requests to `api/index.php`. Apache `mod_rewrite` and PHP 8.2+ are required. HTTPS is mandatory outside explicit local development.
+
+## Database migrations
+
+Back up the database first, then apply the SQL files in numeric order:
+
+1. `backend/database/001_payment_gateways.sql`
+2. `backend/database/002_support_assistant.sql`
+3. `backend/database/003_site_homepage_settings.sql`
+4. `backend/database/004_lasercalc_integration.sql`
+5. `backend/database/005_core_auth.sql`
+
+The core migration creates `users`, `auth_otps`, `auth_sessions`, and `auth_rate_limits`. Existing demo/localStorage data is not migrated automatically by this stage.
+
+## Server configuration
+
+Set these values in the hosting control panel or server environment. Never put real secrets in Git, JavaScript, `VITE_*`, or a publicly served file.
+
+- `DENAVAND_DB_HOST`
+- `DENAVAND_DB_NAME`
+- `DENAVAND_DB_USER`
+- `DENAVAND_DB_PASSWORD`
+- `DENAVAND_SMS_ENDPOINT` — HTTPS endpoint of the selected SMS provider.
+- `DENAVAND_SMS_METHOD` — normally `POST`.
+- `DENAVAND_SMS_AUTH_HEADER` and `DENAVAND_SMS_AUTH_VALUE` — provider authentication header/value.
+- `DENAVAND_SMS_JSON_TEMPLATE` — provider-specific JSON body; supports `{{to}}` and `{{message}}` placeholders.
+- `DENAVAND_ALLOW_INSECURE_LOCAL` — set to `1` only for local development; never on production.
+
+Example template (provider API formats differ; adapt to the selected provider):
+
+```json
+{"to":{{to}},"message":{{message}}}
 ```
 
-Set it as `DENAVAND_PAYMENT_ENCRYPTION_KEY` (placeholder added to `/.env.example`).
+The SMS adapter intentionally does not assume a vendor's API contract. Until a real provider endpoint and credentials are configured and a real delivery test is completed, SMS verification is **not production-ready**. No fake OTP or success path is provided.
 
-## 3. Wire Existing Router & RBAC
-Instantiate `PaymentGatewayRegistry`, `CredentialVault`, `PaymentService`, and `PaymentController` inside your existing PHP bootstrap, passing:
-- Existing `PDO` connection
-- Existing admin RBAC guard callable (`payment_gateways.manage` permission)
-- Existing CSRF / Same-Origin verification callable
-- Server-side `$createPendingOrder` callable (MUST recompute prices/discounts/shipping strictly from MySQL)
-- Server-side `$markOrderPaid` callable (runs atomically inside `verifyCallback()` transaction)
+## First owner account
 
-### Endpoints
-- `GET /api/admin/payment-gateways`
-- `POST /api/admin/payment-gateways`
-- `PUT /api/admin/payment-gateways/{id}`
-- `DELETE /api/admin/payment-gateways/{id}`
-- `POST /api/admin/payment-gateways/{id}/test`
-- `GET /api/checkout/payment-methods`
-- `POST /api/checkout/payment`
-- `GET /api/payment/callback/{provider}`
-- `GET /api/checkout/payment-status` (implement read-only lookup returning `verifiedByServer`, `status`, `orderId`, `referenceId`, `amountToman`, `paidAt` scoped to the authenticated customer or signed checkout token)
+After applying migrations and setting database environment variables, run from the server CLI:
 
-## 4. Adding a Real Iranian PSP Integration
-1. Open the target adapter in `/backend/php/Payment/Adapters/` (or create a new class implementing `PaymentGatewayInterface`).
-2. Implement `initiatePayment()`, `verifyCallback()`, and (if supported) `testConnection()` using the provider's official HTTPS API via cURL/Guzzle.
-3. Verify the returned `amount` matches `$transaction['amount_irr']` and return the official `referenceId`.
-4. Set `supportsConnectionTest => true` in `getMetadata()` once real testing works.
-5. Register any brand-new adapter inside `PaymentGatewayRegistry.php` — no admin UI redesign is required.
+```bash
+php backend/php/bin/create-owner.php
+```
+
+This is CLI-only, refuses to create another owner when one already exists, and does not expose an admin-registration endpoint. Choose a strong password. Every owner, customer-support, and order-manager login requires SMS OTP verification.
+
+## Implemented authentication endpoints
+
+- `POST /api/auth/phone/request-otp` — register/reset OTP delivery.
+- `POST /api/auth/phone/verify-otp` — validates a code without consuming it; final registration/reset consumes it.
+- `POST /api/auth/register` — mobile + password + verified OTP.
+- `POST /api/auth/login` — customer session, or starts mandatory SMS 2FA for admin roles.
+- `POST /api/auth/admin/verify-otp` — completes admin 2FA.
+- `POST /api/auth/password/reset` — resets a customer password using SMS OTP.
+- `GET /api/auth/me` — returns the current server session.
+- `POST /api/auth/logout` — revokes the current session.
+
+Sessions use opaque random tokens stored only as SHA-256 hashes in MySQL and an HttpOnly, SameSite=Lax cookie. A separate CSRF cookie is used for authenticated mutations. Passwords and OTPs are stored as one-way password hashes. OTPs expire after five minutes, allow at most five verification attempts, and requests are throttled. Login attempts are throttled per mobile/IP bucket.
+
+## Current limitations
+
+- SMS transport is provider-configurable but must be adapted to the selected provider's actual payload and tested on the target host.
+- Admin page loading is gated by a verified server-side admin session and SMS 2FA. Existing admin business operations still use the current frontend demo/localStorage layer until their respective database-backed APIs are implemented.
+- Product, category, order, checkout, and customer CRUD APIs are not yet part of this stage.
+- Existing payment and LaserCalc controllers are not yet wired into the central router.
+- Do not describe the complete shop as production-ready until remaining data APIs, payment provider integration, security review, and deployment tests are completed.
