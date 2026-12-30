@@ -128,7 +128,7 @@ export function initAccountPage() {
         const password = document.getElementById('reg-password').value;
         const otpCode = toEnglishDigits(document.getElementById('reg-otp').value.trim());
         const error = document.getElementById('auth-err');
-        if (name.length < 3 || !/^09\\d{9}$/.test(mobile) || password.length < 8 || !/^\\d{6}$/.test(otpCode)) {
+        if (name.length < 3 || !/^09\d{9}$/.test(mobile) || password.length < 8 || !/^\d{6}$/.test(otpCode)) {
           error.textContent = 'نام، شماره موبایل، رمز حداقل ۸ کاراکتری و کد پیامکی ۶ رقمی را بررسی کنید.';
           return;
         }
