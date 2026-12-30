@@ -103,6 +103,7 @@ Checkout configuration must be completed by an owner before orders can be create
 - `GET /api/account/orders` — authenticated customer's own orders.
 - `GET /api/admin/orders` and `GET /api/admin/orders/{id}` — role-protected order views.
 - `PATCH /api/admin/orders/{id}/status` — owner/order-manager only; enforces allowed status transitions and prevents production status before payment is confirmed.
+- `PATCH /api/admin/orders/{id}/manual-payment` — owner-only review of a configured card-transfer payment; stores the reference and records the exact Toman-to-Rial amount in the order audit history.
 - `GET /api/admin/customers` — customer-support/owner view.
 - `GET|POST /api/admin/discount-campaigns`, `PUT|DELETE /api/admin/discount-campaigns/{id}`, and `GET|PUT /api/admin/discount-settings` — owner-only discount configuration.
 
