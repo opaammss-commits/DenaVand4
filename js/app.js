@@ -74,10 +74,16 @@ function applyStaticPageSeo(page) {
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   const page = document.body.dataset.page || '';
 
   if (page !== 'admin') {
+    // Hydrate the in-memory catalog from PHP/MySQL before any page reads products/categories.
+    try {
+      await Store.loadCatalogFromServer();
+    } catch {
+      // Store exposes an explicit unavailable/preview state; the page can still render safely.
+    }
     mountStoreShell();
     applyStaticPageSeo(page);
     initRegistrationPopup();
