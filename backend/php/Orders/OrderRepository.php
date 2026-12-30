@@ -76,7 +76,7 @@ final class OrderRepository
             return $this->getOrder($orderId)??throw new RuntimeException('سفارش ثبت شد اما بازیابی آن ناموفق بود.',500);
         }catch(Throwable $e){
             if($this->pdo->inTransaction())$this->pdo->rollBack();
-            if($e instanceof PDOException&&(str_contains($e->getMessage(),'uq_orders_idempotency')||(string)$e->getCode()==='23000')){$existing=$this->findByIdempotency($key);if($existing)return $existing;}
+            if($e instanceof PDOException&&(str_contains($e->getMessage(),'uq_orders_idempotency')||(string)$e->getCode()==='23000')){$existing=$this->findByIdempotency($key);if($existing){$this->assertIdempotencyOwner($existing,$customer,$user);return $existing;}}
             throw $e;
         }
     }
