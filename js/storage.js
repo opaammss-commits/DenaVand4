@@ -80,12 +80,28 @@ async function loadCatalogFromServer() {
     fetchCatalogCategories()
   ]);
 
-  if (productsResult.ok && categoriesResult.ok) {
+  let allProducts = productsResult.ok && Array.isArray(productsResult.data?.items)
+    ? [...productsResult.data.items]
+    : [];
+  let paginationFailed = false;
+  if (productsResult.ok) {
+    const total = Number(productsResult.data?.total || allProducts.length);
+    for (let offset = 100; offset < total; offset += 100) {
+      const page = await fetchCatalogProducts({ limit: 100, offset });
+      if (!page.ok || !Array.isArray(page.data?.items)) {
+        paginationFailed = true;
+        break;
+      }
+      allProducts.push(...page.data.items);
+    }
+  }
+
+  if (productsResult.ok && categoriesResult.ok && !paginationFailed) {
     catalogCache = {
       loaded: true,
       status: 'ready',
       message: '',
-      products: Array.isArray(productsResult.data?.items) ? productsResult.data.items : [],
+      products: allProducts,
       categories: Array.isArray(categoriesResult.data?.categories) ? categoriesResult.data.categories : []
     };
     return { ok: true, status: 'ready' };
@@ -106,7 +122,7 @@ async function loadCatalogFromServer() {
     loaded: true,
     status: 'unavailable',
     message: productsResult.message || categoriesResult.message || 'سرویس کاتالوگ در دسترس نیست.',
-    products: productsResult.ok && Array.isArray(productsResult.data?.items) ? productsResult.data.items : [],
+    products: allProducts,
     categories: categoriesResult.ok && Array.isArray(categoriesResult.data?.categories) ? categoriesResult.data.categories : []
   };
   return { ok: false, status: 'unavailable', backendUnavailable: true, message: catalogCache.message };
