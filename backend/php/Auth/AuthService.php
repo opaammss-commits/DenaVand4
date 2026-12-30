@@ -60,6 +60,7 @@ final class AuthService
     public function login(string $mobile, string $password, ?string $ip, ?string $agent): array
     {
         $mobile = self::normalizeMobile($mobile);
+        $this->enforceRateLimit($mobile, 'login', $ip);
         $stmt = $this->pdo->prepare('SELECT * FROM users WHERE mobile = ? AND is_active = 1 LIMIT 1');
         $stmt->execute([$mobile]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -198,6 +199,35 @@ final class AuthService
         return $mobile;
     }
 
+    public function verifyOtpCode(string $mobile, string $purpose, string $otp): bool
+    {
+        $mobile = self::normalizeMobile($mobile);
+        if (!preg_match('/^[0-9]{6}$/', $otp)) return false;
+        $this->pdo->beginTransaction();
+        try {
+            $stmt = $this->pdo->prepare(
+                'SELECT id,code_hash,attempts FROM auth_otp_challenges
+                 WHERE mobile=? AND purpose=? AND consumed_at IS NULL AND expires_at>UTC_TIMESTAMP()
+                 ORDER BY id DESC LIMIT 1 FOR UPDATE'
+            );
+            $stmt->execute([$mobile, $purpose]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$row || (int)$row['attempts'] >= 5) {
+                $this->pdo->commit();
+                return false;
+            }
+            $valid = hash_equals((string)$row['code_hash'], hash_hmac('sha256', $otp, $this->appKey));
+            if (!$valid) {
+                $this->pdo->prepare('UPDATE auth_otp_challenges SET attempts=attempts+1 WHERE id=?')->execute([(int)$row['id']]);
+            }
+            $this->pdo->commit();
+            return $valid;
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $e;
+        }
+    }
+
     private function consumeOtp(string $mobile, string $purpose, string $otp): void
     {
         if (!preg_match('/^[0-9]{6}$/', $otp)) throw new RuntimeException('کد تأیید معتبر نیست.', 401);
@@ -245,11 +275,11 @@ final class AuthService
     private function createSession(int $userId, ?string $ip, ?string $agent): string
     {
         $token = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
+        $expiresAt = gmdate('Y-m-d H:i:s', time() + max(900, $this->sessionTtl));
         $stmt = $this->pdo->prepare(
-            'INSERT INTO auth_sessions (user_id,token_hash,ip_address,user_agent,expires_at)
-             VALUES (?,?,?,?,DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND))'
+            'INSERT INTO auth_sessions (user_id,token_hash,ip_address,user_agent,expires_at) VALUES (?,?,?,?,?)'
         );
-        $stmt->execute([$userId, hash('sha256', $token), $ip, $agent !== null ? substr($agent, 0, 255) : null, max(900, $this->sessionTtl)]);
+        $stmt->execute([$userId, hash('sha256', $token), $ip, $agent !== null ? substr($agent, 0, 255) : null, $expiresAt]);
         return $token;
     }
 
