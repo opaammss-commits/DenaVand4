@@ -49,7 +49,8 @@ if ($smsEnabled && $smsProviderKey === 'generic_json') {
 }
 
 $sessionTtl = max(900, (int) $config->get('security.session_ttl_seconds', 86400));
-$auth = new AuthService($pdo, $sms, $appKey, $sessionTtl);
+$adminChallengeTtl = max(60, (int) $config->get('security.admin_2fa_ttl_seconds', 300));
+$auth = new AuthService($pdo, $sms, $appKey, $sessionTtl, $adminChallengeTtl);
 $authController = new AuthController($auth, $baseUrl, $sessionTtl);
 
 $router->add('POST', '/api/auth/register', static fn () => $authController->register());
