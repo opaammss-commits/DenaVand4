@@ -65,7 +65,7 @@ if ($search['total'] !== 1 || $search['items'][0]['id'] !== $product['id']) {
     throw new RuntimeException('Catalog search/filter failed.');
 }
 $filtered = $catalog->listProducts([
-    'material' => 'walnut',
+    'materials' => 'walnut,oak',
     'collection' => 'pick',
     'maxPrice' => 1300000,
     'available' => true,
