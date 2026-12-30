@@ -23,6 +23,8 @@ return [
         'app_key' => 'REPLACE_WITH_BASE64_32_BYTE_RANDOM_KEY',
         // Separate key for AES-256-GCM gateway credential encryption.
         'payment_encryption_key' => 'REPLACE_WITH_ANOTHER_BASE64_32_BYTE_RANDOM_KEY',
+        // Separate 32+ byte random pepper for LaserCalc device tokens and pairing codes.
+        'lasercalc_token_pepper' => 'REPLACE_WITH_A_THIRD_BASE64_32_BYTE_RANDOM_KEY',
         'session_ttl_seconds' => 86400,
         'admin_2fa_ttl_seconds' => 300,
     ],
