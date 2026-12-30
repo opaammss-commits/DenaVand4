@@ -71,7 +71,7 @@ $discountService = new DiscountService($pdo);
 $orderRepository = new OrderRepository($pdo, $discountService);
 $orderController = new OrderController($orderRepository, $discountService, $authMiddleware);
 $paymentController = null;
-$paymentEncryptionKey = getenv('DENAVAND_PAYMENT_ENCRYPTION_KEY') ?: '';
+$paymentEncryptionKey = trim((string)$config->get('security.payment_encryption_key', getenv('DENAVAND_PAYMENT_ENCRYPTION_KEY') ?: ''));
 $decodedPaymentKey = base64_decode($paymentEncryptionKey, true);
 if (is_string($decodedPaymentKey) && strlen($decodedPaymentKey) === 32) {
     $paymentService = new PaymentService($pdo, new PaymentGatewayRegistry(), new CredentialVault($paymentEncryptionKey), $baseUrl);
