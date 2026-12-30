@@ -106,4 +106,21 @@ Customer account endpoints are mounted after migration `007_customer_accounts.sq
 
 **Current integration boundary:** storefront checkout now submits orders through the PHP/MySQL API; admin orders, customers, checkout settings and advanced discount campaign/settings screens use the protected server endpoints. The customer account page uses server authentication, persistent profile/address data and authenticated order history. Online gateway initiation, callback settlement and token-protected status polling are wired. The Zibal adapter is implemented, but live merchant credentials and an end-to-end payment have not been tested. No order is considered paid until the payment service verifies it server-to-server or an owner completes the configured manual-transfer review. Real payment testing remains prohibited without explicit approval.
 
-Payment result polling requires migration `008_payment_status_tokens.sql`. The payment credential vault requires a unique base64-encoded 32-byte `DENAVAND_PAYMENT_ENCRYPTION_KEY` environment variable. The checkout settings row is intentionally unconfigured after migration. The owner must enter actual shipping charges and any manual-transfer details; no demo defaults are treated as production values.
+Payment result polling requires migration `008_payment_status_tokens.sql`. The payment credential vault requires a separate base64-encoded 32-byte `security.payment_encryption_key` in private `config.php` (or `DENAVAND_PAYMENT_ENCRYPTION_KEY` in the server environment). The checkout settings row is intentionally unconfigured after migration. The owner must enter actual shipping charges and any manual-transfer details; no demo defaults are treated as production values.
+
+
+## 9. LaserCalc Integration
+
+The central router now wires the existing LaserCalc device API and admin controller after migration `004_lasercalc_integration.sql`.
+
+Required private configuration:
+- `security.lasercalc_token_pepper`: base64-encoded random value of at least 32 bytes, separate from the application and payment keys.
+- `storage.lasercalc_dir`: writable absolute directory outside `public_html`; uploaded DXF/PDF/image files are never stored in a public path.
+
+The admin routes live under `/api/v1/admin/integrations/lasercalc/*`; desktop routes live under `/api/v1/lasercalc/*`. Admin reads require an SMS-verified admin session and `lasercalc.view`; mutations require owner-level permission and same-origin checks. Desktop requests use paired device bearer tokens, rotating refresh tokens, timestamp/nonce replay protection and device revocation.
+
+The MySQL providers use keyset cursors. Product feeds deliberately omit DENAVAND sale prices. Order feeds include only paid production-eligible orders and omit sale amounts and street addresses. Customer feeds are minimized to name, city, province and shipping phone; credentials, OTPs, sessions and email are never exposed.
+
+Production status updates can only advance paid orders through the configured production transitions; LaserCalc cannot set payment/refund fields. Inventory adjustments are staged for owner review; approved product adjustments update stock transactionally. Material adjustments remain review-only until a first-class material inventory table exists. Cost proposals can be reviewed or archived but never change the DENAVAND selling price. Financial summaries take confirmed revenue from paid DENAVAND orders and workshop expenses from the LaserCalc ledger.
+
+The website admin panel now exposes device/sync/log/settings screens plus inventory-adjustment and cost-proposal review screens. Live device pairing, file transfer and two-way sync still require deployment configuration and an actual LaserCalc desktop device; they have not been claimed as live-tested.
