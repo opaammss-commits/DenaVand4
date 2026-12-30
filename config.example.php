@@ -25,10 +25,10 @@ return [
         'admin_2fa_ttl_seconds' => 300,
     ],
     'sms' => [
-        'provider' => 'disabled',
+        'provider' => 'disabled', // Set to generic_json for a provider accepting {to,sender,message} JSON
         'api_url' => '',
         'api_key' => '',
         'sender' => '',
-        'enabled' => false,
+        'enabled' => false, // Must remain false until real provider credentials and endpoint are configured
     ],
 ];
