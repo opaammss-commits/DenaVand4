@@ -130,8 +130,13 @@ function showDashboard(root, mountAdmin) {
   button.textContent = 'خروج امن';
   button.addEventListener('click', async () => {
     button.disabled = true;
-    await logoutSession();
-    showLogin(root, mountAdmin);
+    const result = await logoutSession();
+    if (result.ok) {
+      showLogin(root, mountAdmin);
+      return;
+    }
+    button.disabled = false;
+    button.textContent = 'خروج ناموفق؛ تلاش دوباره';
   });
   actions.appendChild(button);
 }
