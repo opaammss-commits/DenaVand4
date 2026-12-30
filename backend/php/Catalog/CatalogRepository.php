@@ -232,9 +232,6 @@ final class CatalogRepository
             $item = $normalized;
         }
         unset($item);
-        $filterAttributes = $this->arrayValue($input['filterAttributes'] ?? [], 30);
-        foreach ($filterAttributes as &$attribute) $attribute = $this->text($attribute, 64, true);
-        unset($attribute);
         $seo = $this->seo($input['seo'] ?? []);
         return [
             'title'=>$title,'code'=>$code,'slug'=>$slug,'category'=>$category,
@@ -262,6 +259,9 @@ final class CatalogRepository
             if (!$stmt->fetchColumn()) throw new InvalidArgumentException('دسته‌بندی والد معتبر نیست.');
             $parent = (string)$parent;
         } else $parent = null;
+        $filterAttributes = $this->arrayValue($input['filterAttributes'] ?? [], 30);
+        foreach ($filterAttributes as &$attribute) $attribute = $this->text($attribute, 64, true);
+        unset($attribute);
         return [
             'slug'=>$slug,'name'=>$this->text($input['name'] ?? '',120,true),
             'description'=>$this->text($input['description'] ?? '',600),
