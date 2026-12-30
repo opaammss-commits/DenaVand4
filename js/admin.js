@@ -1352,6 +1352,8 @@ function renderCategoriesSection(el) {
         </div>
       `);
       document.getElementById('del-cat-confirm')?.addEventListener('click', async () => {
+        const deleted = await Store.deleteCategory(target.id);
+        if (!deleted.ok) { showToast(deleted.message || 'حذف دسته‌بندی ناموفق بود.', 'error'); return; }
         if (document.getElementById('del-cat-redir')?.checked) {
           const redirects = Store.getSeoRedirects();
           const chk = validateRedirectRule({
@@ -1362,8 +1364,6 @@ function renderCategoriesSection(el) {
           }, redirects);
           if (chk.ok) Store.setSeoRedirects([chk.normalized, ...redirects]);
         }
-        const deleted = await Store.deleteCategory(target.id);
-        if (!deleted.ok) { showToast(deleted.message || 'حذف دسته‌بندی ناموفق بود.', 'error'); return; }
         closeAdminModal();
         showToast('دسته‌بندی حذف شد.', 'info');
         renderCategoriesSection(el);
