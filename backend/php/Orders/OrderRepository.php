@@ -152,7 +152,7 @@ final class OrderRepository
             $variantKey=$variant!==''?$variant:$id.'|'.$color.'|'.$size.'|'.$custom;
             $lineSubtotal=$price*$qty;
             $product=['id'=>$id,'code'=>(string)$p['code'],'title'=>(string)$p['title'],'category'=>(string)$p['category_id'],'price'=>(int)$p['price_toman'],'oldPrice'=>$p['old_price_toman']===null?null:(int)$p['old_price_toman']];
-            $lines[]=['product'=>$product,'variantKey'=>$variantKey,'color'=>$color,'size'=>$size,'customText'=>$custom,'qty'=>$qty,'unitPrice'=>$price,'lineSubtotal'=>$lineSubtotal,'remainingLineTotal'=>$lineSubtotal,'lineDiscount'=>0,'alreadyDiscounted'=>$p['old_price_toman']!==null&&(int)$p['old_price_toman']>(int)$p['price_toman'],'appliedCampaigns'=>[],'rawProduct'=>$p];
+            $lines[]=['product'=>$product,'variantKey'=>$variantKey,'color'=>$color,'size'=>$size,'customText'=>$custom,'qty'=>$qty,'unitPrice'=>$price,'lineSubtotal'=>$lineSubtotal,'remainingLineTotal'=>$lineSubtotal,'lineDiscount'=>0,'alreadyDiscounted'=>$p['old_price_toman']!==null&&(int)$p['old_price_toman']>$price,'appliedCampaigns'=>[],'rawProduct'=>$p];
         }
         return $lines;
     }
