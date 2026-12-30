@@ -51,8 +51,10 @@ foreach ($roles as $index => $role) {
         throw new RuntimeException('Admin login bypassed mandatory SMS challenge for role ' . $role . '.');
     }
     $admin = $service->completeAdminLogin($mobile, $sms->code(), '127.0.0.1', 'CI');
-    if (empty($admin['verifiedBySms']) || ($admin['user']['role'] ?? '') !== $role || !$service->authenticate($admin['sessionToken'])) {
-        throw new RuntimeException('Admin SMS verification/session test failed for role ' . $role . '.');
+    $authenticatedAdmin = $service->authenticate($admin['sessionToken']);
+    if (empty($admin['verifiedBySms']) || ($admin['user']['role'] ?? '') !== $role
+        || !$authenticatedAdmin || ($authenticatedAdmin['authLevel'] ?? '') !== 'sms_2fa') {
+        throw new RuntimeException('Admin SMS verification/session assurance test failed for role ' . $role . '.');
     }
 }
 
