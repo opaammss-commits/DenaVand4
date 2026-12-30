@@ -1,6 +1,6 @@
 /**
  * DENAVAND — Complete Independent Admin Dashboard (13 Sections)
- * SaaS-style layout, clearly labeled demo data, real localStorage CRUD ready for PHP/MySQL.
+ * SaaS-style layout with role-aware access and server-backed catalog operations.
  */
 
 import { guardAdminAccess } from './admin-auth.js';
