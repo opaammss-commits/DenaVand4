@@ -140,7 +140,7 @@ final class OrderRepository
         try{
             $q=$this->pdo->prepare('SELECT status,payment_status,payment_method,payment_gateway_id,total_toman FROM orders WHERE id=? FOR UPDATE');$q->execute([$orderId]);$order=$q->fetch(PDO::FETCH_ASSOC);
             if(!$order)throw new RuntimeException('سفارش مربوط به تراکنش درگاه یافت نشد.',404);
-            if($order['payment_status']==='paid'&&$order['status']!=='pending_payment'){if($ownsTransaction)$this->pdo->commit();return;}
+            if($order['payment_status']==='paid'||$order['status']!=='pending_payment')throw new RuntimeException('این سفارش قبلاً پرداخت شده یا دیگر در وضعیت قابل پرداخت نیست.',409);
             if($order['status']!=='pending_payment'||$order['payment_status']!=='pending'||!str_starts_with((string)$order['payment_method'],'gateway'))throw new RuntimeException('سفارش در وضعیت قابل پرداخت آنلاین نیست.',409);
             if((int)$order['payment_gateway_id']!==(int)($payment['gatewayId']??0))throw new RuntimeException('درگاه تراکنش با درگاه ثبت‌شده سفارش مطابقت ندارد.',409);
             $expected=(int)$order['total_toman']*10;if($expected<1||$expected!==(int)($payment['amountIrr']??0))throw new RuntimeException('مبلغ تراکنش با مبلغ سفارش مطابقت ندارد.',409);
