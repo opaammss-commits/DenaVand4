@@ -110,8 +110,12 @@ final class AuthService
         if ($purpose === 'register' && $this->userExists($mobile)) {
             throw new RuntimeException('این شماره موبایل قبلاً ثبت شده است.', 409);
         }
-        if ($purpose !== 'register' && !$this->userExists($mobile)) {
-            throw new RuntimeException('درخواست قابل انجام نیست.', 404);
+        if ($purpose === 'password_reset' && !$this->userExists($mobile)) {
+            // Avoid account enumeration: return the same outward response without sending an OTP.
+            return;
+        }
+        if ($purpose === 'admin_login' && !$this->userExists($mobile)) {
+            throw new RuntimeException('درخواست ورود مدیر معتبر نیست.', 401);
         }
         if ($purpose === 'admin_login') {
             $stmt = $this->pdo->prepare("SELECT id,role,is_active FROM users WHERE mobile=? LIMIT 1");
