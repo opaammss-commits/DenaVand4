@@ -393,7 +393,7 @@ final class SyncEngineService
      * NEVER modifies payment_status, refund_status, or paid amounts.
      *
      * @param array<string, mixed> $payload
-     * @param callable(string, string, ?int, ?string): bool|null $applyOrderProductionStatus
+     * @param callable(string, string, ?int, ?string, int, ?string): bool|null $applyOrderProductionStatus
      * @return array<string, mixed>
      */
     public function submitProductionUpdate(
