@@ -74,7 +74,7 @@ final class ZibalAdapter extends AbstractStubAdapter
         $mobile=preg_replace('/\D/','',(string)($context['mobile']??''))??'';
         if(preg_match('/^09[0-9]{9}$/',$mobile))$payload['mobile']=$mobile;
         $response=$this->postJson(self::API_BASE.'/request',$payload);
-        if(!$response['ok'])return ['ok'=>false,'gatewayStatusCode'=>$response['code'],'errorMessage'=>$response['message']];
+        if(!$response['ok']){$uncertain=in_array($response['code'],['NETWORK_ERROR','EMPTY_RESPONSE','INVALID_JSON'],true)||preg_match('/^HTTP_5[0-9]{2}$/',$response['code'])===1;return ['ok'=>false,'uncertain'=>$uncertain,'gatewayStatusCode'=>$response['code'],'errorMessage'=>$uncertain?'پاسخ قطعی از زیبال دریافت نشد؛ برای جلوگیری از پرداخت تکراری، نتیجه در وضعیت بررسی باقی می‌ماند.':$response['message']];}
         $data=$response['data'];$result=(int)($data['result']??0);$trackId=(string)($data['trackId']??'');
         if($result!==100||!preg_match('/^[1-9][0-9]{0,19}$/',$trackId)) {
             return ['ok'=>false,'gatewayStatusCode'=>(string)$result,'errorMessage'=>$this->safeMessage($data['message']??'زیبال درخواست پرداخت را نپذیرفت.')];
