@@ -5,11 +5,13 @@ require_once __DIR__ . '/autoload.php';
 
 use Denavand\Auth\AuthMiddleware;
 use Denavand\Auth\AuthService;
+use Denavand\Catalog\CatalogRepository;
 use Denavand\Auth\DisabledSmsProvider;
 use Denavand\Auth\JsonHttpSmsProvider;
 use Denavand\Config;
 use Denavand\Database;
 use Denavand\Http\AuthController;
+use Denavand\Http\CatalogController;
 use Denavand\Http\Router;
 
 $config = Config::load();
