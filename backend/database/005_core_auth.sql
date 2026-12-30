@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS auth_otps (
  mobile VARCHAR(16) NOT NULL,
  purpose ENUM('register','reset_password','admin_login') NOT NULL,
  code_hash VARCHAR(255) NOT NULL,
+ attempt_count TINYINT UNSIGNED NOT NULL DEFAULT 0,
  expires_at DATETIME NOT NULL,
  consumed_at DATETIME NULL,
  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
