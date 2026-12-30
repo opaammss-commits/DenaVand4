@@ -90,7 +90,7 @@ final class AuthService
                 throw new RuntimeException('درخواست ورود مدیر معتبر نیست.', 401);
             }
             $this->consumeOtp($mobile, 'admin_login', $otp);
-            $session = $this->createSession((int) $user['id'], $ip, $agent);
+            $session = $this->createSession((int) $user['id'], $ip, $agent, true);
             $this->markLogin((int) $user['id']);
             $this->audit((int) $user['id'], 'admin_login_sms_verified', $ip);
             $this->pdo->commit();
@@ -171,7 +171,7 @@ final class AuthService
         if (!is_string($plainToken) || strlen($plainToken) < 40 || strlen($plainToken) > 128) return null;
         $hash = hash('sha256', $plainToken);
         $stmt = $this->pdo->prepare(
-            'SELECT u.id,u.mobile,u.role,u.display_name,u.is_active,s.id AS session_id
+            'SELECT u.id,u.mobile,u.role,u.display_name,u.is_active,s.id AS session_id,s.auth_level
              FROM auth_sessions s JOIN users u ON u.id=s.user_id
              WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() AND u.is_active=1 LIMIT 1'
         );
@@ -179,7 +179,7 @@ final class AuthService
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row) return null;
         $this->pdo->prepare('UPDATE auth_sessions SET last_seen_at=UTC_TIMESTAMP() WHERE id=?')->execute([(int) $row['session_id']]);
-        return $this->publicUser($row) + ['sessionId' => (int) $row['session_id']];
+        return $this->publicUser($row) + ['sessionId' => (int) $row['session_id'], 'authLevel' => (string) $row['auth_level']];
     }
 
     public function logout(?string $plainToken): void
@@ -287,14 +287,14 @@ final class AuthService
         }
     }
 
-    private function createSession(int $userId, ?string $ip, ?string $agent): string
+    private function createSession(int $userId, ?string $ip, ?string $agent, bool $smsVerified = false): string
     {
         $token = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
         $expiresAt = gmdate('Y-m-d H:i:s', time() + max(900, $this->sessionTtl));
         $stmt = $this->pdo->prepare(
-            'INSERT INTO auth_sessions (user_id,token_hash,ip_address,user_agent,expires_at) VALUES (?,?,?,?,?)'
+            'INSERT INTO auth_sessions (user_id,token_hash,ip_address,user_agent,auth_level,expires_at) VALUES (?,?,?,?,?,?)'
         );
-        $stmt->execute([$userId, hash('sha256', $token), $ip, $agent !== null ? substr($agent, 0, 255) : null, $expiresAt]);
+        $stmt->execute([$userId, hash('sha256', $token), $ip, $agent !== null ? substr($agent, 0, 255) : null, $smsVerified ? 'sms_2fa' : 'password', $expiresAt]);
         return $token;
     }
 
