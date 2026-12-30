@@ -4,6 +4,7 @@
  */
 
 import { guardAdminAccess } from './admin-auth.js';
+import { getAuthSession } from './auth-client.js';
 import { Store } from './storage.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
 import { ICONS } from './icons.js';
@@ -67,7 +68,17 @@ function mountAdmin() {
   const root = document.getElementById('admin-app');
   if (!root) return;
 
-  const sectionMeta = ADMIN_SECTIONS.find((s) => s.id === activeSection) || ADMIN_SECTIONS[0];
+  const role = getAuthSession().user?.role || '';
+  const roleSections = {
+    owner: ADMIN_SECTIONS.map((section) => section.id),
+    order_manager: ['overview', 'orders', 'production-time', 'inventory', 'lasercalc'],
+    customer_support: ['overview', 'orders', 'customers', 'support-assistant']
+  };
+  const visibleSections = ADMIN_SECTIONS.filter((section) => (roleSections[role] || []).includes(section.id));
+  if (!visibleSections.some((section) => section.id === activeSection)) {
+    activeSection = visibleSections[0]?.id || 'overview';
+  }
+  const sectionMeta = visibleSections.find((s) => s.id === activeSection) || visibleSections[0] || ADMIN_SECTIONS[0];
   const mode = getThemeMode();
 
   root.innerHTML = `
@@ -81,7 +92,7 @@ function mountAdmin() {
           </a>
         </div>
         <nav class="admin-nav">
-          ${ADMIN_SECTIONS.map((s) => `
+          ${visibleSections.map((s) => `
             <button type="button" class="admin-nav-btn ${s.id === activeSection ? 'active' : ''}" data-admin-nav="${s.id}">
               ${s.icon}
               <span>${s.label}</span>
@@ -89,7 +100,7 @@ function mountAdmin() {
         </nav>
         <div class="admin-sidebar-foot">
           <a href="/index.html" class="btn btn-outline btn-sm btn-block">مشاهده فروشگاه</a>
-          <div class="text-muted" style="font-size:0.7rem;text-align:center;">داده‌های نمایشی · بدون احراز هویت سرور</div>
+          <div class="text-muted" style="font-size:0.7rem;text-align:center;">دسترسی احراز هویت‌شده · نقش: ${escapeHTML(role)}</div>
         </div>
       </aside>
 
