@@ -134,6 +134,23 @@ final class OrderRepository
 
     private function releaseInventoryReservations(string $orderId,int $actorId): void { $q=$this->pdo->prepare("SELECT id,product_id,quantity FROM order_items WHERE order_id=? AND inventory_state='reserved' FOR UPDATE");$q->execute([$orderId]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);$update=$this->pdo->prepare('UPDATE products SET stock=stock+?,version=version+1 WHERE id=?');$movement=$this->pdo->prepare("INSERT INTO product_inventory_movements(product_id,order_id,order_item_id,movement_type,quantity_delta,actor_user_id,note) VALUES(?,?,?,'order_release',?,?,?)");foreach($rows as $row){$qty=(int)$row['quantity'];$update->execute([$qty,(string)$row['product_id']]);$movement->execute([(string)$row['product_id'],$orderId,(int)$row['id'],$qty,$actorId,'آزادسازی موجودی سفارش لغوشده']);}$q=$this->pdo->prepare("UPDATE order_items SET inventory_state='released' WHERE order_id=? AND inventory_state='reserved'");$q->execute([$orderId]); }
 
+    public function applyLaserCalcProductionStatus(string $orderId,string $next,?int $progress,?string $note,?int $deviceId,?string $ip): bool
+    {
+        $allowed=['paid'=>['processing'],'processing'=>['ready_to_ship'],'ready_to_ship'=>['shipped']];
+        if(!in_array($next,['processing','ready_to_ship','shipped'],true))return false;
+        $this->pdo->beginTransaction();
+        try{
+            $q=$this->pdo->prepare('SELECT status,payment_status FROM orders WHERE id=? FOR UPDATE');$q->execute([$orderId]);$row=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$row||$row['payment_status']!=='paid'||!in_array($next,$allowed[(string)$row['status']]??[],true)){$this->pdo->rollBack();return false;}
+            $q=$this->pdo->prepare('UPDATE orders SET status=? WHERE id=?');$q->execute([$next,$orderId]);
+            $audit='به‌روزرسانی وضعیت تولید از LaserCalc device #'.(int)$deviceId;
+            if($progress!==null)$audit.='؛ پیشرفت '.$progress.'٪';
+            if($note!==null&&trim($note)!=='')$audit.='؛ '.mb_substr(trim($note),0,300);
+            $q=$this->pdo->prepare('INSERT INTO order_status_history(order_id,old_status,new_status,note,actor_user_id,ip_address) VALUES(?,?,?,?,NULL,?)');$q->execute([$orderId,(string)$row['status'],$next,$this->text($audit,500),$ip]);
+            $this->pdo->commit();return true;
+        }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+
     public function markGatewayPaymentPaid(string $orderId,array $payment): void
     {
         $ownsTransaction=!$this->pdo->inTransaction();if($ownsTransaction)$this->pdo->beginTransaction();
