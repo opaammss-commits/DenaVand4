@@ -31,9 +31,20 @@ final class CatalogRepository
             $params[':q4'] = $escapedQuery;
             $params[':q5'] = $escapedQuery;
         }
-        if (!empty($filters['material'])) {
-            $where[] = 'p.material = :material';
-            $params[':material'] = $this->text($filters['material'], 64);
+        $materials = $filters['materials'] ?? [];
+        if (is_string($materials)) $materials = array_filter(array_map('trim', explode(',', $materials)));
+        if (!is_array($materials)) $materials = [];
+        if (!empty($filters['material'])) $materials[] = (string)$filters['material'];
+        $materials = array_values(array_unique(array_map(fn($v) => $this->text($v, 64, true), $materials)));
+        if (count($materials) > 20) throw new InvalidArgumentException('تعداد فیلترهای متریال بیش از حد مجاز است.');
+        if ($materials) {
+            $placeholders = [];
+            foreach ($materials as $index => $material) {
+                $key = ':material_' . $index;
+                $placeholders[] = $key;
+                $params[$key] = $material;
+            }
+            $where[] = 'p.material IN (' . implode(',', $placeholders) . ')';
         }
         if (!empty($filters['productType'])) {
             $where[] = 'p.product_type = :product_type';
