@@ -21,6 +21,8 @@ return [
     'security' => [
         // Generate with: php -r "echo base64_encode(random_bytes(32)), PHP_EOL;"
         'app_key' => 'REPLACE_WITH_BASE64_32_BYTE_RANDOM_KEY',
+        // Separate key for AES-256-GCM gateway credential encryption.
+        'payment_encryption_key' => 'REPLACE_WITH_ANOTHER_BASE64_32_BYTE_RANDOM_KEY',
         'session_ttl_seconds' => 86400,
         'admin_2fa_ttl_seconds' => 300,
     ],
