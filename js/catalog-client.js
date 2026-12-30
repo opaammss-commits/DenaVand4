@@ -115,3 +115,17 @@ export function uploadCatalogImage(dataUrl) {
     body: JSON.stringify({ dataUrl })
   });
 }
+
+export function updateCatalogProductInventory(id, stock) {
+  return request(`${ENDPOINTS.adminProducts}/${encodeURIComponent(id)}/inventory`, {
+    method: 'PATCH',
+    body: JSON.stringify({ stock })
+  });
+}
+
+export function updateCatalogProductProduction(id, { readyToShip, shippingDays }) {
+  return request(`${ENDPOINTS.adminProducts}/${encodeURIComponent(id)}/production`, {
+    method: 'PATCH',
+    body: JSON.stringify({ readyToShip, shippingDays })
+  });
+}
