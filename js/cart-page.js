@@ -52,7 +52,7 @@ export function initCartPage() {
     const total = Math.max(0, evalRes.finalSubtotal + shipping);
 
     // Collect any codes that are stored but became invalid after cart qty/items changed
-    const invalidStored = evalRes.rejectedCoupons.filter((r) => storedCodes.includes(r.code));
+    const invalidStored = Store.getDiscountCampaigns().length ? evalRes.rejectedCoupons.filter((r) => storedCodes.includes(r.code)) : [];
 
     root.innerHTML = `
       <div class="two-col-summary">
@@ -123,7 +123,7 @@ export function initCartPage() {
 
           ${evalRes.appliedCouponCodes.length ? `
             <div class="applied-coupon-list">
-              ${evalRes.appliedCouponCodes.map((code) => `
+              ${storedCodes.map((code) => `
                 <span class="applied-coupon-chip">
                   ${ICONS.tag}
                   <strong class="mono">${escapeHTML(code)}</strong>
@@ -153,27 +153,25 @@ export function initCartPage() {
       })
     );
 
-    root.querySelector('#coupon-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const raw = document.getElementById('coupon-code-input')?.value || '';
+    root.querySelector('#coupon-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const code = normalizeCode(document.getElementById('coupon-code-input')?.value || '');
       const currentCodes = Store.getAppliedCoupons();
-      const res = validateSingleCoupon({
-        code: raw,
-        existingCodes: currentCodes,
-        ...getEvalContext(items, currentCodes)
-      });
-      if (!res.ok) {
-        feedback = { type: 'error', text: res.message };
-        showToast(res.message, 'error');
+      if (!/^[A-Z0-9_-]{3,64}$/.test(code)) {
+        feedback = { type: 'error', text: 'کد تخفیف معتبر وارد کنید.' };
+        showToast(feedback.text, 'error');
         render();
         return;
       }
-      const nextCodes = discountSettings.allowStacking
-        ? [...currentCodes, res.code]
-        : [res.code];
-      Store.setAppliedCoupons(nextCodes);
-      feedback = { type: 'success', text: res.message };
-      showToast(res.message, 'success');
+      if (currentCodes.includes(code)) {
+        feedback = { type: 'info', text: 'این کد قبلاً به سبد اضافه شده است.' };
+        showToast(feedback.text, 'info');
+        render();
+        return;
+      }
+      Store.setAppliedCoupons([...currentCodes, code]);
+      feedback = { type: 'info', text: 'کد ثبت شد؛ اعتبار و مبلغ تخفیف هنگام ثبت سفارش در سرور بررسی می‌شود.' };
+      showToast(feedback.text, 'info');
       render();
     });
   }
