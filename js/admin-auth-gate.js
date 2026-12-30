@@ -3,6 +3,7 @@ import { normalizeIranMobile } from './auth-client.js';
 const root = document.getElementById('admin-app');
 if (!root) throw new Error('Admin root not found.');
 let pendingMobile = '';
+let pendingPassword = '';
 
 function renderForm(mode = 'login', message = '') {
   const otp = mode === 'otp';
@@ -70,13 +71,15 @@ async function submitForm(event) {
       const result = await api('/api/auth/login', { mobile, password });
       if (result.requiresAdminOtp !== true) throw new Error('ورود مدیر نیازمند تأیید پیامکی است.');
       pendingMobile = mobile;
+      pendingPassword = password;
       renderForm('otp', 'کد تأیید به شماره مدیر ارسال شد.');
       return;
     }
     const otpCode = document.getElementById('admin-otp').value.replace(/\D/g, '');
     if (!/^\d{4,8}$/.test(otpCode)) throw new Error('کد پیامکی معتبر وارد کنید.');
-    await api('/api/auth/admin/verify-otp', { mobile: pendingMobile, otpCode });
+    await api('/api/auth/admin/verify-otp', { mobile: pendingMobile, otpCode, password: pendingPassword });
     pendingMobile = '';
+    pendingPassword = '';
     await enterAdmin();
   } catch (e) {
     error.textContent = e?.message || 'خطای ناشناخته.';
