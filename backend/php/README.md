@@ -3,8 +3,7 @@
 This directory contains the server-side PHP adapter architecture and MySQL/MariaDB schema designed to sit **outside the public web root**. It is **not** executed or bundled by Vite in the preview environment.
 
 ## 1. Database Migration
-Run `/backend/database/001_payment_gateways.sql` against your MySQL 8.0+ or MariaDB 10.6+ database.
-Uncomment and adapt the `ALTER TABLE orders` block to match your existing `orders` table schema.
+Run migrations in the exact numeric order documented in `backend/database/README.md`. The new `006_orders_discounts.sql` migration creates the orders table with payment-state columns; leave the legacy commented ALTER example in `001_payment_gateways.sql` untouched.
 
 ## 2. Environment Variable
 Generate a 32-byte random key and place it **only** in your server environment (never in frontend code or `VITE_*`):
@@ -91,3 +90,25 @@ Product/category mutations require the owner role, SMS-assured admin session and
 
 
 For product image uploads, set `media.product_upload_dir` in private `config.php` to an absolute writable directory under the public web root (for example `/home/account/public_html/uploads/products`) and keep `media.product_public_path` aligned (default `/uploads/products`). The upload service uses random filenames, validates actual image bytes and dimensions, limits uploads to 5 MB, rejects SVG, and creates Apache rules to disable directory listing and script execution in the upload folder.
+
+## 8. Orders, Customers, Discounts and Checkout
+
+The additive `backend/database/006_orders_discounts.sql` migration creates customer records, immutable order/item snapshots, order status history, discount campaigns/coupons/redemptions, and checkout settings. It does not seed fake orders, customers, coupon codes, shipping prices or bank details.
+
+Checkout configuration must be completed by an owner before orders can be created:
+- `GET /api/checkout/settings` returns public-safe shipping/manual-transfer settings.
+- `GET /api/admin/settings/checkout`
+- `PUT /api/admin/settings/checkout` — owner-only shipping cost, free-shipping threshold, courier extra and optional manual-transfer instructions.
+- `POST /api/checkout/orders` — guest or authenticated customer checkout. The server loads product prices/variants from MySQL, evaluates coupons and campaigns under row locks, calculates shipping, and persists the order atomically. Client prices and totals are ignored. An idempotency key is required.
+- `GET /api/account/orders` — authenticated customer's own orders.
+- `GET /api/admin/orders` and `GET /api/admin/orders/{id}` — role-protected order views.
+- `PATCH /api/admin/orders/{id}/status` — owner/order-manager only; enforces allowed status transitions and prevents production status before payment is confirmed.
+- `PATCH /api/admin/orders/{id}/manual-payment` — owner-only review of a configured card-transfer payment; stores the reference and records the exact Toman-to-Rial amount in the order audit history.
+- `GET /api/admin/customers` — customer-support/owner view.
+- `GET|POST /api/admin/discount-campaigns`, `PUT|DELETE /api/admin/discount-campaigns/{id}`, and `GET|PUT /api/admin/discount-settings` — owner-only discount configuration.
+
+Coupon usage caps, per-customer limits, first-purchase rules, date windows, product/category eligibility and stacking settings are evaluated on the server. Redemption counts are updated in the same order transaction. A coupon that fails server validation blocks checkout.
+
+**Important boundary:** this stage adds the database-backed API and service layer. The existing storefront checkout and admin order/discount screens are not yet switched to these endpoints; that is a separate frontend integration stage. Online gateway initiation/callback routing is also not yet wired into the central router, and Zibal remains a stub adapter. No order is considered paid until the payment service verifies it server-to-server. Real payment testing remains prohibited without explicit approval.
+
+The checkout settings row is intentionally unconfigured after migration. The owner must enter actual shipping charges and any manual-transfer details; no demo defaults are treated as production values.

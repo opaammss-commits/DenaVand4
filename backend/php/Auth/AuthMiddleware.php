@@ -17,10 +17,35 @@ final class AuthMiddleware
 
     public function __construct(private AuthService $auth, private string $baseUrl) {}
 
+    public function currentUser(): ?array
+    {
+        $token = $_COOKIE['denavand_session'] ?? null;
+        return is_string($token) && $token !== '' ? $this->auth->authenticate($token) : null;
+    }
+
+    public function optionalUser(): ?array
+    {
+        return $this->currentUser();
+    }
+
+    public function requireCustomerSession(): array
+    {
+        $user = $this->currentUser();
+        if (!$user) {
+            Router::json(401, ['ok'=>false,'code'=>'AUTH_REQUIRED','message'=>'برای مشاهده سفارش‌ها وارد حساب کاربری شوید.']);
+            exit;
+        }
+        if (($user['role'] ?? '') !== 'customer') {
+            Router::json(403, ['ok'=>false,'code'=>'CUSTOMER_ACCESS_REQUIRED','message'=>'این بخش فقط برای حساب مشتریان است.']);
+            exit;
+        }
+        return $user;
+    }
+
     /** Returns the authenticated admin actor or terminates the request with a safe JSON error. */
     public function requireAdminPermission(string $permission): array
     {
-        $user = $this->auth->authenticate($_COOKIE['denavand_session'] ?? null);
+        $user = $this->currentUser();
         if (!$user) {
             Router::json(401, ['ok' => false, 'code' => 'AUTH_REQUIRED', 'message' => 'برای ادامه وارد حساب مدیر شوید.']);
             exit;

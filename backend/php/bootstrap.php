@@ -15,6 +15,9 @@ use Denavand\Http\AuthController;
 use Denavand\Http\CatalogController;
 use Denavand\Http\MediaController;
 use Denavand\Http\Router;
+use Denavand\Http\OrderController;
+use Denavand\Orders\DiscountService;
+use Denavand\Orders\OrderRepository;
 
 $config = Config::load();
 $timezone = (string) $config->get('app.timezone', 'Asia/Tehran');
@@ -62,6 +65,9 @@ $catalogRepository = new CatalogRepository($pdo);
 $catalogController = new CatalogController($catalogRepository, $authMiddleware);
 $mediaStorage = new MediaStorageService((string)$config->get('media.product_upload_dir', ''), (string)$config->get('media.product_public_path', '/uploads/products'));
 $mediaController = new MediaController($mediaStorage, $authMiddleware);
+$discountService = new DiscountService($pdo);
+$orderRepository = new OrderRepository($pdo, $discountService);
+$orderController = new OrderController($orderRepository, $discountService, $authMiddleware);
 
 $router->add('POST', '/api/auth/register', static fn () => $authController->register());
 $router->add('POST', '/api/auth/login', static fn () => $authController->login());
@@ -85,4 +91,21 @@ $router->add('PUT', '/api/admin/catalog/categories/{id}', static fn (array $p) =
 $router->add('DELETE', '/api/admin/catalog/categories/{id}', static fn (array $p) => $catalogController->adminDeleteCategory($p['id']));
 $router->add('POST', '/api/admin/catalog/media', static fn () => $mediaController->uploadProductImage());
 
-return ['config' => $config, 'pdo' => $pdo, 'router' => $router, 'auth' => $auth, 'authMiddleware' => $authMiddleware, 'catalog' => $catalogRepository];
+$router->add('GET', '/api/checkout/settings', static fn () => $orderController->publicCheckoutSettings());
+$router->add('POST', '/api/checkout/orders', static fn () => $orderController->checkout());
+$router->add('GET', '/api/account/orders', static fn () => $orderController->customerOrders());
+$router->add('GET', '/api/admin/orders', static fn () => $orderController->adminOrders());
+$router->add('GET', '/api/admin/orders/{id}', static fn (array $p) => $orderController->adminOrder($p['id']));
+$router->add('PATCH', '/api/admin/orders/{id}/status', static fn (array $p) => $orderController->adminUpdateStatus($p['id']));
+$router->add('PATCH', '/api/admin/orders/{id}/manual-payment', static fn (array $p) => $orderController->adminVerifyManualPayment($p['id']));
+$router->add('GET', '/api/admin/customers', static fn () => $orderController->adminCustomers());
+$router->add('GET', '/api/admin/settings/checkout', static fn () => $orderController->adminCheckoutSettings());
+$router->add('PUT', '/api/admin/settings/checkout', static fn () => $orderController->adminSaveCheckoutSettings());
+$router->add('GET', '/api/admin/discount-campaigns', static fn () => $orderController->adminDiscountCampaigns());
+$router->add('POST', '/api/admin/discount-campaigns', static fn () => $orderController->adminSaveDiscountCampaign());
+$router->add('PUT', '/api/admin/discount-campaigns/{id}', static fn (array $p) => $orderController->adminUpdateDiscountCampaign($p['id']));
+$router->add('DELETE', '/api/admin/discount-campaigns/{id}', static fn (array $p) => $orderController->adminDeleteDiscountCampaign($p['id']));
+$router->add('GET', '/api/admin/discount-settings', static fn () => $orderController->adminDiscountSettings());
+$router->add('PUT', '/api/admin/discount-settings', static fn () => $orderController->adminSaveDiscountSettings());
+
+return ['config' => $config, 'pdo' => $pdo, 'router' => $router, 'auth' => $auth, 'authMiddleware' => $authMiddleware, 'catalog' => $catalogRepository, 'orders' => $orderRepository, 'discounts' => $discountService];

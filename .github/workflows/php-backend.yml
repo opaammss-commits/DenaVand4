@@ -54,7 +54,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: "8.2"
-          extensions: pdo_mysql
+          extensions: pdo_mysql, mbstring
           coverage: none
       - name: Lint all PHP files
         shell: bash
@@ -87,3 +87,9 @@ jobs:
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/005_catalog.sql
       - name: Run MySQL catalog integration tests
         run: php backend/php/tests/catalog-mysql-integration.php
+      - name: Apply payment gateway schema
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/001_payment_gateways.sql
+      - name: Apply order and discount schema
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/006_orders_discounts.sql
+      - name: Run MySQL order and discount integration tests
+        run: php backend/php/tests/orders-mysql-integration.php
