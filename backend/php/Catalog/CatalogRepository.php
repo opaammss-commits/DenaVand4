@@ -169,6 +169,31 @@ final class CatalogRepository
         if ($stmt->rowCount() !== 1) throw new RuntimeException('محصول مورد نظر یافت نشد.', 404);
     }
 
+    public function updateProductInventory(string $id, mixed $stockValue, int $actorUserId): array
+    {
+        $stock = $this->nonNegativeInt($stockValue, 'موجودی');
+        $stmt = $this->pdo->prepare(
+            'UPDATE products SET stock=?,is_available=?,updated_by=?,version=version+1
+             WHERE id=? AND is_active=1 AND deleted_at IS NULL'
+        );
+        $stmt->execute([$stock, $stock > 0 ? 1 : 0, $actorUserId, $id]);
+        if ($stmt->rowCount() !== 1) throw new RuntimeException('محصول مورد نظر یافت نشد یا موجودی تغییری نکرد.', 404);
+        return $this->getProduct($id) ?? throw new RuntimeException('محصول پس از تغییر موجودی یافت نشد.');
+    }
+
+    public function updateProductProduction(string $id, bool $readyToShip, mixed $shippingDaysValue, int $actorUserId): array
+    {
+        $shippingDays = $this->nonNegativeInt($shippingDaysValue, 'زمان ارسال');
+        if ($readyToShip) $shippingDays = 0;
+        $stmt = $this->pdo->prepare(
+            'UPDATE products SET ready_to_ship=?,shipping_days=?,updated_by=?,version=version+1
+             WHERE id=? AND is_active=1 AND deleted_at IS NULL'
+        );
+        $stmt->execute([$readyToShip ? 1 : 0, $shippingDays, $actorUserId, $id]);
+        if ($stmt->rowCount() !== 1) throw new RuntimeException('محصول مورد نظر یافت نشد یا زمان تولید تغییری نکرد.', 404);
+        return $this->getProduct($id) ?? throw new RuntimeException('محصول پس از تغییر زمان تولید یافت نشد.');
+    }
+
     public function createCategory(array $input, int $actorUserId): array
     {
         $data = $this->validateCategory($input);
