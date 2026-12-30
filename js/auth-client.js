@@ -355,6 +355,16 @@ export async function loginWithMobilePassword({ mobile, password }) {
     emitAuthChange();
   }
 
+  if (result.data?.requiresSmsOtp === true) {
+    return {
+      ok: true,
+      status: result.status,
+      requiresSmsOtp: true,
+      mobile: normalizedMobile,
+      message: 'کد تأیید دومرحله‌ای به شماره مدیر ارسال شد.'
+    };
+  }
+
   return {
     ok: true,
     status: result.status,
@@ -462,7 +472,7 @@ export async function verifyPhoneOtp(mobile, code, { purpose = 'register' } = {}
       message: 'شماره موبایل و کد تأیید پیامکی الزامی است.'
     };
   }
-  const safePurpose = purpose === 'reset_password' ? 'reset_password' : 'register';
+  const safePurpose = ['reset_password', 'admin_login'].includes(purpose) ? purpose : 'register';
   return safeApiRequest(AUTH_ENDPOINTS.smsVerifyOtp, {
     method: 'POST',
     body: JSON.stringify({ mobile: cleanMobile, code: cleanCode, purpose: safePurpose })
