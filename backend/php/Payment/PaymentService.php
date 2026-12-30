@@ -460,15 +460,20 @@ final class PaymentService
         ], $credentials, (string) $gateway['environment']);
 
         if (empty($initRes['ok']) || empty($initRes['redirectUrl'])) {
+            $uncertain=!empty($initRes['uncertain']);
             $failStmt = $this->pdo->prepare(
-                'UPDATE payment_transactions SET status = "failed", gateway_status_code = :code WHERE id = :id'
+                'UPDATE payment_transactions SET status = :status, gateway_status_code = :code WHERE id = :id'
             );
             $failStmt->execute([
                 ':id' => $txId,
+                ':status' => $uncertain ? 'initiated' : 'failed',
                 ':code' => (string) ($initRes['gatewayStatusCode'] ?? 'INIT_FAILED'),
             ]);
             return [
                 'ok' => false,
+                'pending' => $uncertain,
+                'status' => $uncertain ? 'pending' : 'failed',
+                'statusToken' => $uncertain ? $statusToken : null,
                 'code' => (string) ($initRes['gatewayStatusCode'] ?? 'INIT_FAILED'),
                 'orderId' => $orderId,
                 'transactionId' => $txId,
