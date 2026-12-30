@@ -146,6 +146,7 @@ $router->add('POST', '/api/checkout/payment', static function () use ($paymentCo
                 'description'=>'DENAVAND order '.(string)$order['id'],
                 'gatewayId'=>(int)($order['payment_gateway_id']??$gatewayId),
                 'idempotencyKey'=>(string)$body['idempotencyKey'],
+                'paymentIdempotencyKey'=>(string)($body['paymentIdempotencyKey']??$body['idempotencyKey']),
             ];
         }
     );
