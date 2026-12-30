@@ -68,3 +68,34 @@ export async function saveAdminCheckoutSettings(settings) {
     body: JSON.stringify(settings)
   });
 }
+
+export async function fetchCustomerOrders(filters = {}) {
+  const q = new URLSearchParams();
+  for (const key of ['limit', 'offset']) if (filters[key] !== undefined) q.set(key, String(filters[key]));
+  const res = await request(`/account/orders${q.size ? `?${q}` : ''}`);
+  return { ...res, items: Array.isArray(res.data?.items) ? res.data.items : [] };
+}
+
+export async function fetchCustomerProfile() {
+  const res = await request('/account/profile');
+  return { ...res, profile: res.data?.profile || null };
+}
+
+export async function updateCustomerProfile(profile) {
+  const res = await request('/account/profile', { method: 'PUT', body: JSON.stringify(profile) });
+  return { ...res, profile: res.data?.profile || null };
+}
+
+export async function createCustomerAddress(address) {
+  const res = await request('/account/addresses', { method: 'POST', body: JSON.stringify(address) });
+  return { ...res, address: res.data?.address || null };
+}
+
+export async function updateCustomerAddress(id, address) {
+  const res = await request(`/account/addresses/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(address) });
+  return { ...res, address: res.data?.address || null };
+}
+
+export async function deleteCustomerAddress(id) {
+  return request(`/account/addresses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
