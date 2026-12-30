@@ -400,12 +400,14 @@ export async function logoutSession() {
     method: 'POST'
   });
 
-  inMemorySession = {
-    authenticated: false,
-    user: null,
-    verifiedByServer: false
-  };
-  emitAuthChange();
+  if (result.ok) {
+    inMemorySession = {
+      authenticated: false,
+      user: null,
+      verifiedByServer: false
+    };
+    emitAuthChange();
+  }
 
   return result;
 }
