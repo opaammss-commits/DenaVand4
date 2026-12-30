@@ -21,8 +21,11 @@ final class CatalogRepository
             $params[':category_slug'] = (string)$filters['category'];
         }
         if (!empty($filters['q'])) {
-            $where[] = '(p.title LIKE :q OR p.code LIKE :q OR p.description LIKE :q)';
-            $params[':q'] = '%' . $this->likeEscape((string)$filters['q']) . '%';
+            $where[] = '(p.title LIKE :q1 OR p.code LIKE :q2 OR p.description LIKE :q3)';
+            $escapedQuery = '%' . $this->likeEscape((string)$filters['q']) . '%';
+            $params[':q1'] = $escapedQuery;
+            $params[':q2'] = $escapedQuery;
+            $params[':q3'] = $escapedQuery;
         }
         if (!empty($filters['featured'])) $where[] = 'p.is_featured = 1';
         if (!empty($filters['customizable'])) $where[] = 'p.is_customizable = 1';
@@ -46,7 +49,7 @@ final class CatalogRepository
         $stmt = $this->pdo->prepare(
             'SELECT p.*, c.slug AS category_slug FROM products p
              JOIN categories c ON c.id=p.category_id
-             WHERE ' . $sqlWhere . ' ORDER BY ' . $order . ' LIMIT :limit OFFSET :offset'
+             WHERE c.is_active=1 AND ' . $sqlWhere . ' ORDER BY ' . $order . ' LIMIT :limit OFFSET :offset'
         );
         foreach ($params as $key => $value) $stmt->bindValue($key, $value, PDO::PARAM_STR);
         $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
@@ -60,7 +63,7 @@ final class CatalogRepository
         $stmt = $this->pdo->prepare(
             'SELECT p.*, c.slug AS category_slug FROM products p
              JOIN categories c ON c.id=p.category_id
-             WHERE (p.id=? OR p.slug=?) AND p.is_active=1 AND p.deleted_at IS NULL LIMIT 1'
+             WHERE (p.id=? OR p.slug=?) AND p.is_active=1 AND p.deleted_at IS NULL AND c.is_active=1 LIMIT 1'
         );
         $stmt->execute([$idOrSlug, $idOrSlug]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -153,7 +156,7 @@ final class CatalogRepository
         $existing = $this->getCategory($id);
         if (!$existing) throw new RuntimeException('دسته‌بندی مورد نظر یافت نشد.', 404);
         $data = $this->validateCategory(array_replace($existing, $input));
-        if ($data['parentId'] === $id) throw new InvalidArgumentException('یک دسته‌بندی نمی‌تواند والد خودش باشد.');
+        $this->assertParentChain($id, $data['parentId']);
         $stmt = $this->pdo->prepare(
             'UPDATE categories SET slug=?,name=?,description=?,image_url=?,layout_class=?,parent_id=?,sort_order=?,filter_attributes=?,art_preset=?,seo_json=?,updated_by=?
              WHERE id=? AND is_active=1'
@@ -172,6 +175,9 @@ final class CatalogRepository
         if ((int)$check->fetchColumn() > 0) {
             throw new RuntimeException('ابتدا محصولات این دسته‌بندی را منتقل یا غیرفعال کنید.', 409);
         }
+        $children = $this->pdo->prepare('SELECT COUNT(*) FROM categories WHERE parent_id=? AND is_active=1');
+        $children->execute([$id]);
+        if ((int)$children->fetchColumn() > 0) throw new RuntimeException('ابتدا زیر‌دسته‌های این دسته‌بندی را منتقل یا غیرفعال کنید.', 409);
         $stmt = $this->pdo->prepare('UPDATE categories SET is_active=0,updated_by=? WHERE id=? AND is_active=1');
         $stmt->execute([$actorUserId, $id]);
         if ($stmt->rowCount() !== 1) throw new RuntimeException('دسته‌بندی مورد نظر یافت نشد.', 404);
@@ -307,14 +313,14 @@ final class CatalogRepository
         if (!is_scalar($value)) throw new InvalidArgumentException('مقدار متنی معتبر نیست.');
         $value = trim((string)$value);
         if ($required && $value === '') throw new InvalidArgumentException('تکمیل فیلدهای الزامی ضروری است.');
-        if (mb_strlen($value, 'UTF-8') > $max) throw new InvalidArgumentException('طول یکی از فیلدها بیش از حد مجاز است.');
+        if ($this->unicodeLength($value) > $max) throw new InvalidArgumentException('طول یکی از فیلدها بیش از حد مجاز است.');
         return $value;
     }
 
     private function slug(string $value): string
     {
         $value = trim($value);
-        if ($value === '' || !preg_match('/^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u', $value) || mb_strlen($value,'UTF-8') > 191) {
+        if ($value === '' || !preg_match('/^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u', $value) || $this->unicodeLength($value) > 191) {
             throw new InvalidArgumentException('نامک محصول یا دسته‌بندی معتبر نیست.');
         }
         return $value;
@@ -323,8 +329,28 @@ final class CatalogRepository
     private function normalizeId(string $value): string
     {
         $value = trim($value);
-        if (!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$/', $value)) throw new InvalidArgumentException('شناسه رکورد معتبر نیست.');
+        if (!preg_match('/^[\\p{L}\\p{N}][\\p{L}\\p{N}_-]{1,63}$/u', $value)) throw new InvalidArgumentException('شناسه رکورد معتبر نیست.');
         return $value;
+    }
+
+    private function unicodeLength(string $value): int
+    {
+        $count = preg_match_all('/./us', $value);
+        return $count === false ? strlen($value) : $count;
+    }
+
+    private function assertParentChain(string $categoryId, ?string $parentId): void
+    {
+        $seen = [$categoryId => true];
+        $cursor = $parentId;
+        while ($cursor !== null) {
+            if (isset($seen[$cursor])) throw new InvalidArgumentException('ساختار والد و زیر‌دسته باعث ایجاد چرخه می‌شود.');
+            $seen[$cursor] = true;
+            $stmt = $this->pdo->prepare('SELECT parent_id FROM categories WHERE id=? AND is_active=1 LIMIT 1');
+            $stmt->execute([$cursor]);
+            $next = $stmt->fetchColumn();
+            $cursor = $next === false || $next === null ? null : (string)$next;
+        }
     }
 
     private function positiveInt(mixed $value, string $label): int
