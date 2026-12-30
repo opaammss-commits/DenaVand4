@@ -85,6 +85,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       // Store exposes an explicit unavailable/preview state; the page can still render safely.
     }
     mountStoreShell();
+    const catalogStatus = Store.getCatalogStatus();
+    if (catalogStatus.status === 'unavailable') {
+      const host = document.querySelector('main') || document.getElementById('app') || document.body;
+      const notice = document.createElement('div');
+      notice.className = 'notice-bar notice-bar--warn';
+      notice.setAttribute('role', 'alert');
+      notice.textContent = catalogStatus.message || 'سرویس محصولات در دسترس نیست؛ اطلاعات آزمایشی به‌جای داده واقعی نمایش داده نمی‌شود.';
+      host.prepend(notice);
+    }
     applyStaticPageSeo(page);
     initRegistrationPopup();
     initSupportAssistant();
