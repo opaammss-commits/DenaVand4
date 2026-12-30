@@ -212,7 +212,8 @@ async function safeApiRequest(url, options = {}) {
         'Accept': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(options.headers || {})
+        ...(options.headers || {}),
+        ...((options.method && options.method.toUpperCase() !== 'GET' && document.cookie.match(/(?:^|; )dnv_csrf=([^;]+)/)) ? { 'X-CSRF-Token': decodeURIComponent(document.cookie.match(/(?:^|; )dnv_csrf=([^;]+)/)[1]) } : {})
       },
       ...options
     });
@@ -359,6 +360,7 @@ export async function loginWithMobilePassword({ mobile, password }) {
     ok: true,
     status: result.status,
     user: sanitizePublicUserSummary(result.data?.user),
+    requiresAdminOtp: result.data?.requiresAdminOtp === true,
     message: result.data?.message || 'با موفقیت وارد حساب کاربری خود شدید.'
   };
 }
@@ -465,7 +467,7 @@ export async function verifyPhoneOtp(mobile, code, { purpose = 'register' } = {}
   const safePurpose = purpose === 'reset_password' ? 'reset_password' : 'register';
   return safeApiRequest(AUTH_ENDPOINTS.smsVerifyOtp, {
     method: 'POST',
-    body: JSON.stringify({ mobile: cleanMobile, code: cleanCode, purpose: safePurpose })
+    body: JSON.stringify({ mobile: cleanMobile, otpCode: cleanCode, purpose: safePurpose })
   });
 }
 
