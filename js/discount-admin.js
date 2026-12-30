@@ -6,6 +6,7 @@
  */
 
 import { Store } from './storage.js';
+import { fetchAdminDiscountData, saveAdminDiscountCampaign, deleteAdminDiscountCampaign, saveAdminDiscountSettings } from './discount-client.js';
 import { ICONS } from './icons.js';
 import { DEMO_CUSTOMERS } from '../data/admin-demo.js';
 import {
@@ -37,6 +38,61 @@ let editingCampaignId = null;
 let campaignFilters = { query: '', status: 'all', mode: 'all' };
 let couponFilters = { query: '', campaignId: 'all', status: 'all' };
 let lastBulkGenerated = [];
+let serverDiscountDataLoaded = false;
+let serverDiscountLoadPromise = null;
+let activeDiscountRoot = null;
+let activeDiscountContext = {};
+
+async function refreshServerDiscountData() {
+  const result = await fetchAdminDiscountData();
+  if (!result.ok) throw new Error(result.message || 'دریافت تنظیمات تخفیف از سرور ناموفق بود.');
+  Store.hydrateDiscountData(result.campaigns, result.settings);
+}
+
+function bindDiscountPersistenceEvents() {
+  if (window.__denavandDiscountPersistenceBound) return;
+  window.__denavandDiscountPersistenceBound = true;
+
+  window.addEventListener('denavand:discount-campaigns-change', async (event) => {
+    const previous = Array.isArray(event.detail?.previous) ? event.detail.previous : [];
+    const next = Array.isArray(event.detail?.next) ? event.detail.next : [];
+    const before = new Map(previous.map((campaign) => [String(campaign.id), campaign]));
+    const after = new Map(next.map((campaign) => [String(campaign.id), campaign]));
+    try {
+      for (const [id] of before) if (!after.has(id)) {
+        const result = await deleteAdminDiscountCampaign(id);
+        if (!result.ok) throw new Error(result.message || 'حذف کمپین در سرور ناموفق بود.');
+      }
+      for (const [id, campaign] of after) {
+        const old = before.get(id);
+        if (!old || JSON.stringify(old) !== JSON.stringify(campaign)) {
+          const result = await saveAdminDiscountCampaign(campaign, !old);
+          if (!result.ok) throw new Error(result.message || 'ذخیره کمپین در سرور ناموفق بود.');
+        }
+      }
+      await refreshServerDiscountData();
+      if (activeDiscountRoot) renderAdvancedDiscountsSection(activeDiscountRoot, activeDiscountContext);
+    } catch (error) {
+      try { await refreshServerDiscountData(); } catch {}
+      showToast(error.message || 'ذخیره تنظیمات تخفیف ناموفق بود.', 'error');
+      if (activeDiscountRoot) renderAdvancedDiscountsSection(activeDiscountRoot, activeDiscountContext);
+    }
+  });
+
+  window.addEventListener('denavand:discount-settings-change', async (event) => {
+    try {
+      const result = await saveAdminDiscountSettings(event.detail?.next || {});
+      if (!result.ok) throw new Error(result.message || 'ذخیره قوانین تخفیف ناموفق بود.');
+      await refreshServerDiscountData();
+      showToast('تنظیمات تخفیف در پایگاه‌داده ذخیره شد.', 'success');
+      if (activeDiscountRoot) renderAdvancedDiscountsSection(activeDiscountRoot, activeDiscountContext);
+    } catch (error) {
+      try { await refreshServerDiscountData(); } catch {}
+      showToast(error.message || 'ذخیره تنظیمات تخفیف ناموفق بود.', 'error');
+      if (activeDiscountRoot) renderAdvancedDiscountsSection(activeDiscountRoot, activeDiscountContext);
+    }
+  });
+}
 
 function maskPhone(phone) {
   const digits = normalizePhone(phone);
@@ -186,6 +242,23 @@ function renderUsageBar(used, max) {
 }
 
 export function renderAdvancedDiscountsSection(el, ctx = {}) {
+  activeDiscountRoot = el;
+  activeDiscountContext = ctx;
+  bindDiscountPersistenceEvents();
+  if (!serverDiscountDataLoaded) {
+    el.innerHTML = '<div class="panel text-muted">در حال دریافت کمپین‌ها و قوانین تخفیف از پایگاه‌داده...</div>';
+    if (!serverDiscountLoadPromise) {
+      serverDiscountLoadPromise = refreshServerDiscountData().then(() => {
+        serverDiscountDataLoaded = true;
+        serverDiscountLoadPromise = null;
+        renderAdvancedDiscountsSection(el, ctx);
+      }).catch((error) => {
+        serverDiscountLoadPromise = null;
+        el.innerHTML = `<div class="notice-bar notice-bar--error" role="alert">${escapeHTML(error.message || 'سرویس تخفیف در دسترس نیست.')} هیچ کمپین نمونه‌ای نمایش داده نمی‌شود.</div>`;
+      });
+    }
+    return;
+  }
   const tabs = [
     { id: 'overview', label: 'نمای کلی', icon: ICONS.grid },
     { id: 'campaigns', label: 'کمپین‌های تخفیف', icon: ICONS.tag },
