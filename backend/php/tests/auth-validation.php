@@ -6,12 +6,12 @@ require_once dirname(__DIR__) . '/autoload.php';
 use Denavand\Auth\AuthService;
 
 $valid = [
-    '+989121234567' => '09121234567',
-    '00989121234567' => '09121234567',
-    '989121234567' => '09121234567',
-    '09121234567' => '09121234567',
+    ['+989121234567', '09121234567'],
+    ['00989121234567', '09121234567'],
+    ['989121234567', '09121234567'],
+    ['09121234567', '09121234567'],
 ];
-foreach ($valid as $input => $expected) {
+foreach ($valid as [$input, $expected]) {
     if (AuthService::normalizeMobile($input) !== $expected) {
         throw new RuntimeException('Mobile normalization smoke test failed.');
     }
