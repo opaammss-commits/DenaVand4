@@ -60,6 +60,7 @@ function queryString(filters = {}) {
   for (const key of ['category', 'q', 'material', 'productType', 'collection', 'maxPrice', 'sort', 'limit', 'offset']) {
     if (filters[key] !== undefined && filters[key] !== null && filters[key] !== '' && !((key === 'category' || key === 'productType') && filters[key] === 'all')) params.set(key, String(filters[key]));
   }
+  if (Array.isArray(filters.materials) && filters.materials.length) params.set('materials', filters.materials.join(','));
   if (filters.featured) params.set('featured', '1');
   if (filters.customizable) params.set('customizable', '1');
   if (filters.available) params.set('available', '1');
