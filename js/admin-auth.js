@@ -124,14 +124,16 @@ async function showDashboard(root, mountAdmin) {
   const catalogResult = await Store.loadCatalogFromServer();
   mountAdmin();
 
-  if (!catalogResult.ok && catalogResult.status === 'unavailable') {
+  if (!catalogResult.ok && ['unavailable', 'preview'].includes(catalogResult.status)) {
     const main = document.querySelector('.admin-main');
     if (main && !main.querySelector('#dnv-catalog-unavailable')) {
       const banner = document.createElement('div');
       banner.id = 'dnv-catalog-unavailable';
       banner.className = 'notice-bar notice-bar--warn';
       banner.setAttribute('role', 'alert');
-      banner.textContent = catalogResult.message || 'سرویس کاتالوگ در دسترس نیست؛ اطلاعات نمایشی جایگزین داده واقعی نمی‌شود.';
+      banner.textContent = catalogResult.status === 'preview'
+        ? 'حالت پیش‌نمایش توسعه: تغییرات کاتالوگ فقط در حافظه مرورگر باقی می‌مانند و در پایگاه‌داده ذخیره نمی‌شوند.'
+        : (catalogResult.message || 'سرویس کاتالوگ در دسترس نیست؛ اطلاعات نمایشی جایگزین داده واقعی نمی‌شود.');
       main.prepend(banner);
     }
   }
