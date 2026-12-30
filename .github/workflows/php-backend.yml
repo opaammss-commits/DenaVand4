@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: php-backend-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   php-lint-and-auth-tests:
     runs-on: ubuntu-latest
