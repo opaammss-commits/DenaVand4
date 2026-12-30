@@ -190,7 +190,7 @@ export function initCheckoutPage() {
     const ship = calcShipping(evalRes.finalSubtotal);
     const total = Math.max(0, evalRes.finalSubtotal + ship);
     const provinces = Object.keys(IRAN_PROVINCES);
-    const invalidStored = evalRes.rejectedCoupons.filter((r) => storedCodes.includes(r.code));
+    const invalidStored = Store.getDiscountCampaigns().length ? evalRes.rejectedCoupons.filter((r) => storedCodes.includes(r.code)) : [];
 
     root.innerHTML = `
       <div class="notice-bar notice-bar--warn" style="margin-bottom:1.5rem;">
@@ -339,7 +339,7 @@ export function initCheckoutPage() {
 
             ${evalRes.appliedCouponCodes.length ? `
               <div class="applied-coupon-list">
-                ${evalRes.appliedCouponCodes.map((code) => `
+                ${storedCodes.map((code) => `
                   <span class="applied-coupon-chip">
                     <strong class="mono">${escapeHTML(code)}</strong>
                     <button type="button" data-co-rm-coupon="${escapeHTML(code)}" aria-label="حذف کد">×</button>
@@ -379,23 +379,23 @@ export function initCheckoutPage() {
 
     document.getElementById('co-coupon-apply')?.addEventListener('click', () => {
       saveDomFormState();
-      const raw = document.getElementById('co-coupon-input')?.value || '';
+      const code = normalizeCode(document.getElementById('co-coupon-input')?.value || '');
       const currentCodes = Store.getAppliedCoupons();
-      const res = validateSingleCoupon({
-        code: raw,
-        existingCodes: currentCodes,
-        ...getEvalCtx(currentCodes)
-      });
-      if (!res.ok) {
-        couponFeedback = { type: 'error', text: res.message };
-        showToast(res.message, 'error');
+      if (!/^[A-Z0-9_-]{3,64}$/.test(code)) {
+        couponFeedback = { type: 'error', text: 'کد تخفیف معتبر وارد کنید.' };
+        showToast(couponFeedback.text, 'error');
         render();
         return;
       }
-      const nextCodes = evalRes.settings.allowStacking ? [...currentCodes, res.code] : [res.code];
-      Store.setAppliedCoupons(nextCodes);
-      couponFeedback = { type: 'success', text: res.message };
-      showToast(res.message, 'success');
+      if (currentCodes.includes(code)) {
+        couponFeedback = { type: 'info', text: 'این کد قبلاً به سفارش اضافه شده است.' };
+        showToast(couponFeedback.text, 'info');
+        render();
+        return;
+      }
+      Store.setAppliedCoupons([...currentCodes, code]);
+      couponFeedback = { type: 'info', text: 'کد ثبت شد؛ اعتبار و مبلغ تخفیف هنگام ثبت سفارش در سرور بررسی می‌شود.' };
+      showToast(couponFeedback.text, 'info');
       render();
     });
 
