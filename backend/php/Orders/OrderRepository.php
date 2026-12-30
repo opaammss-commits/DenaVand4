@@ -63,7 +63,7 @@ final class OrderRepository
             $insert=$this->pdo->prepare('INSERT INTO order_items(order_id,product_id,product_code,product_title,variant_key,variant_json,quantity,unit_price_toman,line_subtotal_toman,line_discount_toman,line_total_toman,product_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
             foreach($discount['lines'] as $line){
                 $variant=['color'=>$line['color'],'size'=>$line['size'],'customText'=>$line['customText']];
-                $snapshot=['id'=>$line['product']['id'],'code'=>$line['product']['code'],'title'=>$line['product']['title'],'image'=>$line['product']['image_url'],'category'=>$line['product']['category_id'],'price'=>(int)$line['unitPrice']];
+                $snapshot=['id'=>$line['product']['id'],'code'=>$line['product']['code'],'title'=>$line['product']['title'],'image'=>$line['rawProduct']['image_url']??null,'category'=>$line['product']['category'],'price'=>(int)$line['unitPrice']];
                 $insert->execute([$orderId,$line['product']['id'],$line['product']['code'],$line['product']['title'],$line['variantKey'],json_encode($variant,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$line['qty'],$line['unitPrice'],$line['lineSubtotal'],$line['lineDiscount'],max(0,$line['lineSubtotal']-$line['lineDiscount']),json_encode($snapshot,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
             }
             $this->discounts->recordRedemptions($orderId,$customerId,$customer['mobile'],$discount['appliedDiscounts']);
@@ -142,7 +142,7 @@ final class OrderRepository
             $qty=(int)($item['qty']??0);if($qty<1||$qty>99)throw new InvalidArgumentException('تعداد یکی از کالاها معتبر نیست.');
             $variant=(string)($item['variantKey']??'');$parts=explode('|',$variant,4);
             $color=$this->text($item['color']??($parts[1]??''),80);$size=$this->text($item['size']??($parts[2]??''),80);$custom=$this->text($item['customText']??($parts[3]??''),120);
-            $sizePrices=json_decode((string)$p['size_prices_json'],true)?:[];$price=(int)$p['price_toman'];
+            $sizePrices=json_decode((string)$p['size_prices_json'],true)?:[];$sizes=json_decode((string)$p['sizes_json'],true)?:[];if($sizes&&$size!==''&&!in_array($size,$sizes,true))throw new RuntimeException('اندازه انتخاب‌شده برای این محصول معتبر نیست.',409);$price=(int)$p['price_toman'];
             if($size!==''&&isset($sizePrices[$size])){$price=(int)$sizePrices[$size];if($price<1)throw new RuntimeException('قیمت انتخاب‌شده محصول معتبر نیست.',409);}
             if($price<1)throw new RuntimeException('قیمت محصول برای سفارش تعریف نشده است.',409);
             $variantKey=$variant!==''?$variant:$id.'|'.$color.'|'.$size.'|'.$custom;
@@ -179,7 +179,7 @@ final class OrderRepository
     private function formatOrderSummary(array $r): array {return ['id'=>(string)$r['id'],'customer'=>$r['customer_name'],'phone'=>$r['customer_mobile'],'city'=>$r['city'],'total'=>(int)$r['total_toman'],'itemsCount'=>(int)$r['total_quantity'],'status'=>(string)$r['status'],'statusKey'=>$this->statusKey((string)$r['status']),'paymentStatus'=>(string)$r['payment_status'],'date'=>(string)$r['created_at'],'customerId'=>(string)$r['customer_id']];}
     private function statusKey(string $s): string {return match($s){'paid','delivered'=>'success','processing','ready_to_ship'=>'warning','shipped'=>'info','cancelled','refunded'=>'error',default=>'warning'};}
     private function text(mixed $v,int $max,bool $required=false): string {if(!is_scalar($v))throw new InvalidArgumentException('مقدار متنی معتبر نیست.');$s=trim((string)$v);if($required&&$s==='')throw new InvalidArgumentException('تکمیل اطلاعات سفارش ضروری است.');if(mb_strlen($s)>$max)throw new InvalidArgumentException('طول یکی از فیلدهای سفارش بیش از حد مجاز است.');return $s;}
-    private function nonNegativeInt(mixed $v,string $label): int {if(!is_numeric($v)||(int)$v<0||(string)(int)$v!==(string)$v&&is_string($v))throw new InvalidArgumentException($label.' معتبر نیست.');return (int)$v;}
+    private function nonNegativeInt(mixed $v,string $label): int {if(!(is_int($v)||(is_string($v)&&preg_match('/^[0-9]{1,12}$/',$v)))||(int)$v<0)throw new InvalidArgumentException($label.' معتبر نیست.');return (int)$v;}
     private function stringList(mixed $v): array {if(!is_array($v))return [];return array_values(array_unique(array_filter(array_map(fn($x)=>is_scalar($x)?trim((string)$x):'',$v))));}
     private function like(string $v): string {return str_replace(['\\','%','_'],['\\\\','\\%','\\_'],$v);}
 }
