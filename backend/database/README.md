@@ -1,11 +1,17 @@
 # DENAVAND database migrations
 
-Run migrations manually against a **backed-up** MySQL 8.0+ or MariaDB 10.6+ database, in numeric order:
+Run the migrations against a **backed-up** MySQL 8.0+ or MariaDB 10.6+ database in this order:
 
-1. `000_core_identity.sql` — users, sessions, OTP challenges, rate limits and auth audit log.
-2. `001_payment_gateways.sql` — payment gateway configuration and transactions.
-3. `004_lasercalc_integration.sql` — desktop integration tables.
+1. `000_core_identity.sql` — users, sessions, OTP challenges, rate limits and authentication audit log.
+2. `001_payment_gateways.sql` — payment gateway configuration and transaction ledger.
+3. `002_support_assistant.sql` — support assistant draft/published settings and audit log.
+4. `003_site_homepage_settings.sql` — site and homepage settings.
+5. `004_lasercalc_integration.sql` — desktop integration devices, tokens, jobs, conflicts and files.
+6. `005_catalog.sql` — categories and products; only the eight existing category definitions are seeded.
+7. `006_orders_discounts.sql` — customers, orders, order items, status history, discount campaigns/coupons/redemptions and checkout configuration.
 
-All migrations use additive `CREATE TABLE IF NOT EXISTS` statements. Catalog migration seeds the eight existing category definitions but deliberately does not seed demo products, prices or stock. It does not create an initial owner account. The first owner must be provisioned through a controlled, one-time server-side setup procedure; never ship a default password or seed admin credential.
+All migrations are additive and use `CREATE TABLE IF NOT EXISTS` where applicable. No demo products, customer records, orders, discount coupons, prices, stock or admin credentials are seeded. The checkout configuration is intentionally unconfigured until an owner saves the real shipping and payment-instruction settings.
 
-Do not run production migrations until a database backup has been verified. Confirm the SQL dialect/version and table constraints on a staging database first.
+The first owner must be provisioned through the controlled server-side setup procedure documented in `backend/php/README.md`; never ship a default password or seed admin credential.
+
+Do not run production migrations until a database backup has been verified. Apply and test the full migration chain on a staging database with the same MySQL/MariaDB major version first.
