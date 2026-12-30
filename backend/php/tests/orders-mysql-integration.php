@@ -1,0 +1,54 @@
+<?php
+declare(strict_types=1);
+
+use Denavand\Orders\DiscountService;
+use Denavand\Orders\OrderRepository;
+
+require_once __DIR__ . '/../autoload.php';
+
+$pdo = new PDO(
+    'mysql:host=' . getenv('DB_HOST') . ';dbname=' . getenv('DB_NAME') . ';charset=utf8mb4',
+    (string)getenv('DB_USER'),
+    (string)getenv('DB_PASSWORD'),
+    [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]
+);
+
+$pdo->exec("INSERT INTO products(id,code,slug,title,category_id,price_toman,is_available,gallery_json,colors_json,sizes_json,size_prices_json,collections_json) VALUES('test-product','TEST-001','test-product','محصول آزمایشی','wall-art',100000,1,JSON_ARRAY(),JSON_ARRAY(),JSON_ARRAY('استاندارد'),JSON_OBJECT(),JSON_ARRAY())");
+$pdo->exec("UPDATE checkout_settings SET is_configured=1,shipping_cost_toman=10,free_shipping_threshold_toman=1000000,courier_extra_toman=20,manual_transfer_enabled=1,manual_transfer_instructions='اطلاعات آزمایشی پرداخت' WHERE id=1");
+$config=[
+ 'description'=>'integration test','application'=>'coupon','type'=>'fixed','value'=>1000,'maxDiscountAmount'=>0,
+ 'scope'=>'store','active'=>true,'stackable'=>false,'priority'=>10,'minOrderAmount'=>0,'minQuantity'=>1,
+ 'startDate'=>'','startTime'=>'00:00','endDate'=>'','endTime'=>'23:59','maxTotalUsage'=>0,
+ 'maxUsagePerCustomer'=>0,'firstPurchaseOnly'=>false,'eligibleProducts'=>[],'excludedProducts'=>[],
+ 'eligibleCategories'=>[],'eligibleCustomers'=>[]
+];
+$q=$pdo->prepare("INSERT INTO discount_campaigns(id,title,application,is_active,priority,config_json) VALUES('test-campaign','Test campaign','coupon',1,10,?)");
+$q->execute([json_encode($config,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
+$pdo->exec("INSERT INTO discount_coupons(campaign_id,code,is_active,max_usage) VALUES('test-campaign','TEST-1000',1,1)");
+
+$discounts=new DiscountService($pdo);
+$orders=new OrderRepository($pdo,$discounts);
+$payload=[
+ 'idempotencyKey'=>'integration-test-order-key-0001',
+ 'shippingMethod'=>'post',
+ 'paymentMethod'=>'card-transfer',
+ 'couponCodes'=>['TEST-1000'],
+ 'customer'=>['name'=>'مشتری آزمایشی','phone'=>'09123456789','email'=>'test@example.ir','province'=>'تهران','city'=>'تهران','address'=>'نشانی آزمایشی کامل برای تست سفارش','postalCode'=>'1234567890','note'=>''],
+ 'items'=>[['productId'=>'test-product','variantKey'=>'test-product|گردویی|استاندارد|','color'=>'گردویی','size'=>'استاندارد','customText'=>'','qty'=>2]]
+];
+$order=$orders->createCheckoutOrder($payload,null,'127.0.0.1');
+if(($order['subtotal']??0)!==200000||($order['discountAmount']??0)!==1000||($order['shippingCost']??0)!==10||($order['total']??0)!==199010)throw new RuntimeException('Server-side order totals did not match expected authoritative values.');
+$again=$orders->createCheckoutOrder($payload,null,'127.0.0.1');
+if(($again['id']??'')!==($order['id']??''))throw new RuntimeException('Idempotency replay created a second order.');
+try{
+ $second=$payload;$second['idempotencyKey']='integration-test-order-key-0002';$second['customer']['phone']='09123456780';
+ $orders->createCheckoutOrder($second,null,'127.0.0.1');
+ throw new RuntimeException('Coupon max usage was not enforced.');
+}catch(InvalidArgumentException $e){}
+$q=$pdo->query("SELECT used_count FROM discount_coupons WHERE code='TEST-1000'");
+if((int)$q->fetchColumn()!==1)throw new RuntimeException('Coupon redemption count is incorrect.');
+$cancelled=$orders->updateOrderStatus((string)$order['id'],'cancelled',1,'127.0.0.1','integration test');
+if(($cancelled['status']??'')!=='cancelled')throw new RuntimeException('Order status transition failed.');
+$customers=$orders->listCustomers();
+if(count($customers['items']??[])!==1)throw new RuntimeException('Customer record was not persisted.');
+echo "Order, idempotency, discount cap, status transition and customer persistence tests passed.\n";
