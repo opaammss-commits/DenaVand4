@@ -15,6 +15,9 @@ use Denavand\Http\AuthController;
 use Denavand\Http\CatalogController;
 use Denavand\Http\MediaController;
 use Denavand\Http\Router;
+use Denavand\Http\OrderController;
+use Denavand\Orders\DiscountService;
+use Denavand\Orders\OrderRepository;
 
 $config = Config::load();
 $timezone = (string) $config->get('app.timezone', 'Asia/Tehran');
