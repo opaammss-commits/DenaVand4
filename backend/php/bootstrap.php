@@ -6,12 +6,14 @@ require_once __DIR__ . '/autoload.php';
 use Denavand\Auth\AuthMiddleware;
 use Denavand\Auth\AuthService;
 use Denavand\Catalog\CatalogRepository;
+use Denavand\Catalog\MediaStorageService;
 use Denavand\Auth\DisabledSmsProvider;
 use Denavand\Auth\JsonHttpSmsProvider;
 use Denavand\Config;
 use Denavand\Database;
 use Denavand\Http\AuthController;
 use Denavand\Http\CatalogController;
+use Denavand\Http\MediaController;
 use Denavand\Http\Router;
 
 $config = Config::load();
@@ -58,6 +60,8 @@ $authController = new AuthController($auth, $baseUrl, $sessionTtl);
 $authMiddleware = new AuthMiddleware($auth, $baseUrl);
 $catalogRepository = new CatalogRepository($pdo);
 $catalogController = new CatalogController($catalogRepository, $authMiddleware);
+$mediaStorage = new MediaStorageService((string)$config->get('media.product_upload_dir', ''), (string)$config->get('media.product_public_path', '/uploads/products'));
+$mediaController = new MediaController($mediaStorage, $authMiddleware);
 
 $router->add('POST', '/api/auth/register', static fn () => $authController->register());
 $router->add('POST', '/api/auth/login', static fn () => $authController->login());
@@ -77,5 +81,6 @@ $router->add('DELETE', '/api/admin/catalog/products/{id}', static fn (array $p) 
 $router->add('POST', '/api/admin/catalog/categories', static fn () => $catalogController->adminCreateCategory());
 $router->add('PUT', '/api/admin/catalog/categories/{id}', static fn (array $p) => $catalogController->adminUpdateCategory($p['id']));
 $router->add('DELETE', '/api/admin/catalog/categories/{id}', static fn (array $p) => $catalogController->adminDeleteCategory($p['id']));
+$router->add('POST', '/api/admin/catalog/media', static fn () => $mediaController->uploadProductImage());
 
 return ['config' => $config, 'pdo' => $pdo, 'router' => $router, 'auth' => $auth, 'authMiddleware' => $authMiddleware, 'catalog' => $catalogRepository];
