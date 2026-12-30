@@ -1028,8 +1028,9 @@ function renderProductsSection(el) {
     })
   );
   el.querySelectorAll('[data-del-prod]').forEach((b) =>
-    b.addEventListener('click', () => {
-      Store.setProducts(Store.getProducts().filter((p) => p.id !== b.dataset.delProd));
+    b.addEventListener('click', async () => {
+      const result = await Store.deleteProduct(b.dataset.delProd);
+      if (!result.ok) { showToast(result.message || 'حذف محصول ناموفق بود.', 'error'); return; }
       showToast('محصول حذف شد.', 'info');
       renderProductsSection(el);
     })
@@ -1213,14 +1214,13 @@ function renderCategoriesSection(el) {
       </table>
     </div>`;
 
-  el.querySelector('#add-cat-form')?.addEventListener('submit', (e) => {
+  el.querySelector('#add-cat-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const list = Store.getCategories();
     const slug = sanitizeSlug(document.getElementById('cat-slug').value);
     if (!slug) { showToast('نامک معتبر وارد کنید.', 'error'); return; }
     if (list.some((c) => c.slug === slug)) { showToast('این نامک قبلاً ثبت شده است.', 'error'); return; }
-    list.push({
-      id: slug,
+    const result = await Store.createCategory({
       slug,
       name: document.getElementById('cat-name').value.trim(),
       description: document.getElementById('cat-desc').value.trim(),
@@ -1229,9 +1229,10 @@ function renderCategoriesSection(el) {
       layoutClass: 'cat-tile--std',
       parentId: null,
       order: list.length + 1,
+      filterAttributes: [],
       seo: {}
     });
-    Store.setCategories(list);
+    if (!result.ok) { showToast(result.message || 'ذخیره دسته‌بندی ناموفق بود.', 'error'); return; }
     showToast('دسته‌بندی جدید ذخیره شد.', 'success');
     renderCategoriesSection(el);
   });
@@ -1266,7 +1267,7 @@ function renderCategoriesSection(el) {
           </div>
         </form>
       `);
-      document.getElementById('cat-edit-form')?.addEventListener('submit', (e) => {
+      document.getElementById('cat-edit-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const newSlug = sanitizeSlug(document.getElementById('ce-slug').value);
         if (!newSlug) { showToast('نامک معتبر نیست.', 'error'); return; }
@@ -1311,7 +1312,8 @@ function renderCategoriesSection(el) {
           }, redirects);
           if (chk.ok) Store.setSeoRedirects([chk.normalized, ...redirects]);
         }
-        Store.setCategories(list.map((x) => (x.id === cat.id ? updatedCat : x)));
+        const saved = await Store.updateCategory(cat.id, updatedCat);
+        if (!saved.ok) { showToast(saved.message || 'ذخیره دسته‌بندی ناموفق بود.', 'error'); return; }
         closeAdminModal();
         showToast('دسته‌بندی و تنظیمات سئو ذخیره شد.', 'success');
         renderCategoriesSection(el);
@@ -1334,7 +1336,7 @@ function renderCategoriesSection(el) {
           <button type="button" class="btn btn-primary btn-sm" id="del-cat-confirm">تأیید و حذف</button>
         </div>
       `);
-      document.getElementById('del-cat-confirm')?.addEventListener('click', () => {
+      document.getElementById('del-cat-confirm')?.addEventListener('click', async () => {
         if (document.getElementById('del-cat-redir')?.checked) {
           const redirects = Store.getSeoRedirects();
           const chk = validateRedirectRule({
@@ -1345,7 +1347,8 @@ function renderCategoriesSection(el) {
           }, redirects);
           if (chk.ok) Store.setSeoRedirects([chk.normalized, ...redirects]);
         }
-        Store.setCategories(Store.getCategories().filter((c) => c.id !== target.id));
+        const deleted = await Store.deleteCategory(target.id);
+        if (!deleted.ok) { showToast(deleted.message || 'حذف دسته‌بندی ناموفق بود.', 'error'); return; }
         closeAdminModal();
         showToast('دسته‌بندی حذف شد.', 'info');
         renderCategoriesSection(el);
