@@ -278,6 +278,13 @@ final class LaserCalcAdminController
         }
     }
 
+    private function sendException(Throwable $e): void
+    {
+        $code=(int)$e->getCode();if($e instanceof InvalidArgumentException)$code=422;
+        if(!in_array($code,[400,401,403,404,409,422],true))$code=500;
+        $this->sendJson($code,['ok'=>false,'message'=>$code>=500?'خطای داخلی در پردازش درخواست LaserCalc.':$e->getMessage()]);
+    }
+
     /** @return array<string, mixed> */
     private function readJsonBody(): array
     {
