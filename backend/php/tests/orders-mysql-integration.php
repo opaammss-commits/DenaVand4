@@ -65,7 +65,9 @@ if(($paid['paymentStatus']??'')!=='paid'||($paid['status']??'')!=='paid'||(int)(
 try{$orders->updateOrderStatus((string)$secondOrder['id'],'cancelled',$ownerId,'127.0.0.1','must not cancel paid order');throw new RuntimeException('Paid order was cancelled without refund handling.');}catch(RuntimeException $e){if((int)$e->getCode()!==409)throw $e;}
 $processing=$orders->updateOrderStatus((string)$secondOrder['id'],'processing',$ownerId,'127.0.0.1','payment verified; production may start');
 if(($processing['status']??'')!=='processing')throw new RuntimeException('Paid order status transition failed.');
+$third=$payload;$third['idempotencyKey']='integration-test-order-key-0004';$third['customer']['phone']='09123456782';$third['couponCodes']=[];$thirdOrder=$orders->createCheckoutOrder($third,null,'127.0.0.1');
+try{$orders->verifyManualPayment((string)$thirdOrder['id'],$ownerId,'127.0.0.1','TEST-REF-1002','duplicate reference test');throw new RuntimeException('Duplicate manual payment reference was accepted.');}catch(RuntimeException $e){if((int)$e->getCode()!==409)throw $e;}
 $customers=$orders->listCustomers();
-if(count($customers['items']??[])!==2)throw new RuntimeException('Customer records were not persisted.');
+if(count($customers['items']??[])!==3)throw new RuntimeException('Customer records were not persisted.');
 if(!AuthMiddleware::roleCan('owner','payments.verify_manual')||AuthMiddleware::roleCan('order_manager','payments.verify_manual')||AuthMiddleware::roleCan('customer_support','orders.update_status'))throw new RuntimeException('Order/payment RBAC policy test failed.');
 echo "Order, idempotency, discount cap, manual payment, status transition, customer persistence and RBAC tests passed.\\n";
