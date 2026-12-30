@@ -1532,57 +1532,17 @@ function renderInventorySection(el) {
 }
 
 function renderCouponsSection(el) {
-  const coupons = Store.getCoupons();
   el.innerHTML = `
-    <div class="panel" style="margin-bottom:1.25rem;">
-      <h3 style="font-size:1rem;margin-bottom:0.85rem;">ایجاد کد تخفیف جدید</h3>
-      <form id="coupon-create-form" class="form-grid">
-        <div class="field"><label>کد تخفیف</label><input id="cp-code" class="input mono" required placeholder="NOROUZ15" /></div>
-        <div class="field"><label>نوع</label><select id="cp-type" class="select"><option value="percent">درصدی</option><option value="fixed">مبلغ ثابت (تومان)</option></select></div>
-        <div class="field"><label>مقدار</label><input id="cp-val" type="number" class="input mono" required value="15" /></div>
-        <div class="field"><label>حداقل سفارش (تومان)</label><input id="cp-min" type="number" class="input mono" value="1000000" /></div>
-        <div class="span-2"><button type="submit" class="btn btn-primary btn-sm">افزودن کد تخفیف</button></div>
-      </form>
-    </div>
-    <div class="table-wrap">
-      <table class="admin-table">
-        <thead><tr><th>کد</th><th>مقدار</th><th>حداقل خرید</th><th>وضعیت</th><th>عملیات</th></tr></thead>
-        <tbody>
-          ${coupons.map((c) => `
-            <tr>
-              <td class="mono"><strong>${escapeHTML(c.code)}</strong></td>
-              <td class="tabular">${c.type === 'percent' ? `${toPersianDigits(c.value)}٪` : formatToman(c.value)}</td>
-              <td class="tabular">${formatToman(c.minOrder || 0)}</td>
-              <td><span class="status-text status-text--${c.active ? 'success' : 'error'}">${c.active ? 'فعال' : 'غیرفعال'}</span></td>
-              <td><button type="button" class="btn btn-ghost btn-sm text-error" data-del-cp="${escapeHTML(c.code)}">حذف</button></td>
-            </tr>`).join('')}
-        </tbody>
-      </table>
+    <div class="panel">
+      <h3 style="font-size:1rem;margin-bottom:.5rem;">مدیریت کدهای تخفیف</h3>
+      <p class="text-muted" style="font-size:.84rem;line-height:1.8;">برای جلوگیری از ایجاد کدهای محلی و غیرقابل استفاده در تسویه‌حساب، همه کدها و کمپین‌ها از بخش «سیستم تخفیف پیشرفته» و به‌صورت مستقیم در پایگاه‌داده مدیریت می‌شوند.</p>
+      <button type="button" class="btn btn-primary btn-sm" id="open-server-discounts">رفتن به مدیریت تخفیف‌های سرور</button>
     </div>`;
-
-  el.querySelector('#coupon-create-form')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const list = Store.getCoupons();
-    list.push({
-      code: document.getElementById('cp-code').value.trim().toUpperCase(),
-      type: document.getElementById('cp-type').value,
-      value: Number(document.getElementById('cp-val').value) || 0,
-      minOrder: Number(document.getElementById('cp-min').value) || 0,
-      active: true
-    });
-    Store.setCoupons(list);
-    showToast('کد تخفیف ذخیره شد.', 'success');
-    renderCouponsSection(el);
+  el.querySelector('#open-server-discounts')?.addEventListener('click', () => {
+    activeSection = 'discounts-pro';
+    mountAdmin();
   });
-
-  el.querySelectorAll('[data-del-cp]').forEach((b) =>
-    b.addEventListener('click', () => {
-      Store.setCoupons(Store.getCoupons().filter((c) => c.code !== b.dataset.delCp));
-      renderCouponsSection(el);
-    })
-  );
 }
-
 
 const HERO_ACTION_STYLE_OPTIONS = [
   { value: 'primary', label: 'اصلی (Primary)' },
