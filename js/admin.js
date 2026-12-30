@@ -4,7 +4,7 @@
  */
 
 import { guardAdminAccess } from './admin-auth.js';
-import { fetchAdminOrders, fetchAdminCustomers, updateAdminOrderStatus, verifyAdminManualPayment } from './orders-client.js';
+import { fetchAdminOrders, fetchAdminCustomers, updateAdminOrderStatus, verifyAdminManualPayment, fetchAdminCheckoutSettings, saveAdminCheckoutSettings } from './orders-client.js';
 import { getAuthSession } from './auth-client.js';
 import { Store } from './storage.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
@@ -1382,6 +1382,7 @@ async function renderOrdersSection(el) {
   }
   const role = getAuthSession().user?.role || '';
   const canUpdate = role === 'owner' || role === 'order_manager';
+  const checkoutResult = role === 'owner' ? await fetchAdminCheckoutSettings() : null;
   const canVerifyPayment = role === 'owner';
   const labels = {
     pending_payment: 'در انتظار پرداخت',
@@ -1400,7 +1401,22 @@ async function renderOrdersSection(el) {
     ready_to_ship: ['shipped'],
     shipped: ['delivered']
   };
+  const checkout = checkoutResult?.settings || {};
   el.innerHTML = `
+    ${role === 'owner' ? `<section class="panel" style="margin-bottom:1.25rem;">
+      <h3 style="margin-bottom:.5rem;">تنظیمات تسویه‌حساب</h3>
+      <p class="text-muted" style="font-size:.82rem;">هزینه‌های واقعی ارسال و اطلاعات کارت‌به‌کارت را قبل از فعال‌سازی ثبت سفارش پیکربندی کنید.</p>
+      ${checkoutResult?.ok ? '' : `<div class="notice-bar notice-bar--error" role="alert">${escapeHTML(checkoutResult?.message || 'دریافت تنظیمات تسویه‌حساب ناموفق بود.')}</div>`}
+      <form id="admin-checkout-settings" class="form-grid">
+        <div class="field"><label for="co-setting-shipping">هزینه ارسال پستی (تومان)</label><input class="input" id="co-setting-shipping" type="number" min="0" required value="${escapeHTML(String(checkout.shippingCost ?? ''))}"></div>
+        <div class="field"><label for="co-setting-threshold">حد ارسال رایگان (تومان)</label><input class="input" id="co-setting-threshold" type="number" min="0" required value="${escapeHTML(String(checkout.freeShippingThreshold ?? ''))}"></div>
+        <div class="field"><label for="co-setting-courier">هزینه اضافه پیک (تومان)</label><input class="input" id="co-setting-courier" type="number" min="0" required value="${escapeHTML(String(checkout.courierExtra ?? ''))}"></div>
+        <div class="field"><label class="check-label"><input id="co-setting-guest" type="checkbox" ${checkout.allowGuestCheckout !== false ? 'checked' : ''}> اجازه ثبت سفارش مهمان</label></div>
+        <div class="field"><label class="check-label"><input id="co-setting-transfer" type="checkbox" ${checkout.manualTransferEnabled ? 'checked' : ''}> فعال‌سازی کارت‌به‌کارت</label></div>
+        <div class="field span-2"><label for="co-setting-instructions">اطلاعات پرداخت / راهنمای واریز</label><textarea class="input" id="co-setting-instructions" rows="3" maxlength="1000">${escapeHTML(checkout.manualTransferInstructions || '')}</textarea></div>
+        <div class="span-2"><button class="btn btn-primary btn-sm" type="submit">ذخیره تنظیمات تسویه‌حساب</button></div>
+      </form>
+    </section>` : ''}
     <div class="notice-bar" style="margin-bottom:1rem;">${toPersianDigits(result.total)} سفارش ثبت‌شده در پایگاه‌داده</div>
     <div class="table-wrap"><table class="admin-table">
       <thead><tr><th>شماره سفارش</th><th>مشتری</th><th>موبایل</th><th>شهر</th><th>مبلغ</th><th>پرداخت</th><th>وضعیت / عملیات</th></tr></thead>
@@ -1421,6 +1437,24 @@ async function renderOrdersSection(el) {
         </tr>`;
       }).join('')}</tbody>
     </table></div>`;
+  if (role === 'owner') el.querySelector('#admin-checkout-settings')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const payload = {
+      shippingCost: document.getElementById('co-setting-shipping').value,
+      freeShippingThreshold: document.getElementById('co-setting-threshold').value,
+      courierExtra: document.getElementById('co-setting-courier').value,
+      allowGuestCheckout: document.getElementById('co-setting-guest').checked,
+      manualTransferEnabled: document.getElementById('co-setting-transfer').checked,
+      manualTransferInstructions: document.getElementById('co-setting-instructions').value.trim()
+    };
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    const saved = await saveAdminCheckoutSettings(payload);
+    if (!saved.ok) { showToast(saved.message || 'ذخیره تنظیمات ناموفق بود.', 'error'); button.disabled = false; return; }
+    showToast('تنظیمات تسویه‌حساب در پایگاه‌داده ذخیره شد.', 'success');
+    renderOrdersSection(el);
+  });
   el.querySelectorAll('[data-order-status]').forEach((select) => select.addEventListener('change', async () => {
     const next = select.value;
     if (!next) return;
