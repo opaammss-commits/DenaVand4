@@ -67,7 +67,11 @@ jobs:
           node --check js/auth-client.js
           node --check js/admin-auth.js
           node --check js/admin.js
+          node --check js/app.js
+          node --check js/storage.js
           node --check js/catalog-client.js
+      - name: Install frontend dependencies and build
+        run: npm install --no-package-lock --no-audit --no-fund && npm run build
       - name: Run pure authentication validation tests
         run: php backend/php/tests/auth-validation.php
       - name: Apply core identity schema
