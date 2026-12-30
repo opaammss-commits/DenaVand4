@@ -16,11 +16,13 @@ final class CatalogRepository
         $where = ['p.is_active = 1', 'p.deleted_at IS NULL'];
         $params = [];
         if (!empty($filters['category'])) {
+            $filters['category'] = $this->text($filters['category'], 64);
             $where[] = '(p.category_id = :category OR c.slug = :category_slug)';
             $params[':category'] = (string)$filters['category'];
             $params[':category_slug'] = (string)$filters['category'];
         }
         if (!empty($filters['q'])) {
+            $filters['q'] = $this->text($filters['q'], 100);
             $where[] = '(p.title LIKE :q1 OR p.code LIKE :q2 OR p.description LIKE :q3)';
             $escapedQuery = '%' . $this->likeEscape((string)$filters['q']) . '%';
             $params[':q1'] = $escapedQuery;
@@ -31,7 +33,7 @@ final class CatalogRepository
         if (!empty($filters['customizable'])) $where[] = 'p.is_customizable = 1';
 
         $limit = min(100, max(1, (int)($filters['limit'] ?? 24)));
-        $offset = max(0, (int)($filters['offset'] ?? 0));
+        $offset = min(1000000, max(0, (int)($filters['offset'] ?? 0)));
         $sqlWhere = implode(' AND ', $where);
         $count = $this->pdo->prepare(
             'SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id WHERE ' . $sqlWhere
@@ -218,10 +220,21 @@ final class CatalogRepository
         }
         $collections = array_map(fn($v) => $this->text($v, 40, true), $this->arrayValue($input['collections'] ?? [], 20));
         $gallery = $this->arrayValue($input['gallery'] ?? [], 30);
-        foreach ($gallery as $item) {
+        foreach ($gallery as &$item) {
             if (!is_array($item) || !in_array($item['type'] ?? '', ['image','art'], true)) throw new InvalidArgumentException('گالری محصول معتبر نیست.');
-            if (($item['type'] ?? '') === 'image') $this->safeMediaUrl((string)($item['src'] ?? ''));
+            $type = (string)$item['type'];
+            $normalized = ['type' => $type, 'alt' => $this->text($item['alt'] ?? '', 220)];
+            if ($type === 'image') {
+                $normalized['src'] = $this->safeMediaUrl((string)($item['src'] ?? ''));
+            } else {
+                $normalized['preset'] = $this->text($item['preset'] ?? 'column-study', 100, true);
+            }
+            $item = $normalized;
         }
+        unset($item);
+        $filterAttributes = $this->arrayValue($input['filterAttributes'] ?? [], 30);
+        foreach ($filterAttributes as &$attribute) $attribute = $this->text($attribute, 64, true);
+        unset($attribute);
         $seo = $this->seo($input['seo'] ?? []);
         return [
             'title'=>$title,'code'=>$code,'slug'=>$slug,'category'=>$category,
@@ -255,7 +268,7 @@ final class CatalogRepository
             'image'=>$this->safeMediaUrl((string)($input['image'] ?? ''),true),
             'layoutClass'=>$this->text($input['layoutClass'] ?? 'cat-tile--std',64),
             'parentId'=>$parent,'order'=>$this->nonNegativeInt($input['order'] ?? 0,'ترتیب'),
-            'filterAttributes'=>$this->arrayValue($input['filterAttributes'] ?? [],30),
+            'filterAttributes'=>$filterAttributes,
             'artPreset'=>$this->text($input['artPreset'] ?? '',100),
             'seo'=>$this->seo($input['seo'] ?? [])
         ];
