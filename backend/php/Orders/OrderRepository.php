@@ -145,7 +145,7 @@ final class OrderRepository
             $id=(string)$item['productId'];$p=$products[$id]??null;if(!$p)throw new RuntimeException('یکی از کالاهای سبد خرید دیگر قابل سفارش نیست.',409);
             $qty=(int)($item['qty']??0);if($qty<1||$qty>99)throw new InvalidArgumentException('تعداد یکی از کالاها معتبر نیست.');
             $variant=(string)($item['variantKey']??'');$parts=explode('|',$variant,4);
-            $color=$this->text($item['color']??($parts[1]??''),80);$size=$this->text($item['size']??($parts[2]??''),80);$custom=$this->text($item['customText']??($parts[3]??''),120);
+            $color=$this->text($item['color']??($parts[1]??''),80);$size=$this->text($item['size']??($parts[2]??''),80);$custom=$this->text($item['customText']??($parts[3]??''),120);if($custom!==''&&!(bool)$p['is_customizable'])throw new RuntimeException('این محصول امکان شخصی‌سازی متنی ندارد.',409);
             $sizePrices=json_decode((string)$p['size_prices_json'],true)?:[];$sizes=json_decode((string)$p['sizes_json'],true)?:[];if($sizes&&$size!==''&&!in_array($size,$sizes,true))throw new RuntimeException('اندازه انتخاب‌شده برای این محصول معتبر نیست.',409);$price=(int)$p['price_toman'];
             if($size!==''&&isset($sizePrices[$size])){$price=(int)$sizePrices[$size];if($price<1)throw new RuntimeException('قیمت انتخاب‌شده محصول معتبر نیست.',409);}
             if($price<1)throw new RuntimeException('قیمت محصول برای سفارش تعریف نشده است.',409);
