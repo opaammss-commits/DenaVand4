@@ -1159,23 +1159,27 @@ function renderProductionTimeSection(el) {
     });
   });
 
-  el.querySelector('#pt-save-all-btn')?.addEventListener('click', () => {
+  el.querySelector('#pt-save-all-btn')?.addEventListener('click', async () => {
     const current = Store.getProducts();
-    const updated = current.map((p) => {
+    const updates = current.map((p) => {
       const cb = el.querySelector(`[data-pt-ready="${CSS.escape(p.id)}"]`);
       const inp = el.querySelector(`[data-pt-days="${CSS.escape(p.id)}"]`);
-      if (!cb && !inp) return p;
+      if (!cb && !inp) return null;
       const isReady = Boolean(cb?.checked);
       const rawDays = Math.max(0, Math.round(Number(inp?.value) || 0));
       const finalDays = isReady ? 0 : rawDays;
-      return {
-        ...p,
-        readyToShip: isReady || finalDays === 0,
-        shippingDays: finalDays
-      };
-    });
-    Store.setProducts(updated);
-    showToast('زمان تولید و ارسال همه محصولات ذخیره شد و در صفحات محصول اعمال می‌شود.', 'success');
+      if (Boolean(p.readyToShip) === (isReady || finalDays === 0) && Number(p.shippingDays || 0) === finalDays) return null;
+      return Store.updateProductProduction(p.id, { readyToShip: isReady || finalDays === 0, shippingDays: finalDays });
+    }).filter(Boolean);
+    if (!updates.length) { showToast('تغییری برای ذخیره وجود ندارد.', 'info'); return; }
+    const results = await Promise.all(updates);
+    if (results.some((result) => !result.ok)) {
+      await Store.loadCatalogFromServer();
+      showToast(results.find((result) => !result.ok)?.message || 'ذخیره زمان تولید برخی محصولات ناموفق بود.', 'error');
+      renderProductionTimeSection(el);
+      return;
+    }
+    showToast('زمان تولید و ارسال با موفقیت در پایگاه‌داده ذخیره شد.', 'success');
     renderProductionTimeSection(el);
   });
 }
@@ -1441,12 +1445,12 @@ function renderInventorySection(el) {
     </div>`;
 
   el.querySelectorAll('[data-inv-save]').forEach((btn) =>
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const id = btn.dataset.invSave;
       const val = Math.max(0, Number(el.querySelector(`[data-inv-input="${id}"]`).value) || 0);
-      const next = Store.getProducts().map((p) => (p.id === id ? { ...p, stock: val, available: val > 0 } : p));
-      Store.setProducts(next);
-      showToast('موجودی انبار به‌روزرسانی شد.', 'success');
+      const result = await Store.updateProductInventory(id, val);
+      if (!result.ok) { showToast(result.message || 'به‌روزرسانی موجودی ناموفق بود.', 'error'); return; }
+      showToast('موجودی انبار در پایگاه‌داده به‌روزرسانی شد.', 'success');
       renderInventorySection(el);
     })
   );
