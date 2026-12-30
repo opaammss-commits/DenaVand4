@@ -777,8 +777,17 @@ function renderProductEditor(el, prod = null) {
     for (const f of files) {
       try {
         const dataUrl = await compressImageFile(f);
-        galleryItems.push({ src: dataUrl, alt: f.name.replace(/\.[^.]+$/, '') });
-        added++;
+        const alt = f.name.replace(/\.[^.]+$/, '');
+        const uploaded = await Store.uploadProductImage(dataUrl);
+        if (uploaded.ok && uploaded.data?.url) {
+          galleryItems.push({ src: uploaded.data.url, alt });
+          added++;
+        } else if (import.meta.env?.DEV) {
+          galleryItems.push({ src: dataUrl, alt });
+          added++;
+        } else {
+          showToast(uploaded.message || 'ذخیره تصویر روی سرور ناموفق بود.', 'error');
+        }
       } catch {
         showToast(`بارگذاری «${f.name}» ناموفق بود.`, 'error');
       }
@@ -807,7 +816,7 @@ function renderProductEditor(el, prod = null) {
   document.getElementById('pe-url-add-btn')?.addEventListener('click', () => {
     const inp = document.getElementById('pe-url-input');
     const url = inp.value.trim();
-    if (!url || !/^https?:\/\//i.test(url)) {
+    if (!url || !/^https:\/\//i.test(url)) {
       showToast('لطفاً یک لینک معتبر تصویر (با https://) وارد کنید.', 'error');
       return;
     }
@@ -828,7 +837,7 @@ function renderProductEditor(el, prod = null) {
   );
 
   // Save handler
-  document.getElementById('prod-editor-form')?.addEventListener('submit', (e) => {
+  document.getElementById('prod-editor-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const title = document.getElementById('pe-title').value.trim();
     const price = Number(document.getElementById('pe-price').value) || 0;
@@ -860,6 +869,19 @@ function renderProductEditor(el, prod = null) {
     if (isNew) collections.push('new');
     if (isBest) collections.push('popular');
     if (isCustom) collections.push('custom');
+
+    // Legacy browser-local data URLs are uploaded before any product JSON is sent to MySQL.
+    for (const item of galleryItems) {
+      if (typeof item.src === 'string' && item.src.startsWith('data:')) {
+        const uploaded = await Store.uploadProductImage(item.src);
+        if (uploaded.ok && uploaded.data?.url) {
+          item.src = uploaded.data.url;
+        } else if (!import.meta.env?.DEV) {
+          showToast(uploaded.message || 'ذخیره تصویر روی سرور ناموفق بود.', 'error');
+          return;
+        }
+      }
+    }
 
     const mainImage = galleryItems[0]?.src || '';
     const formattedGallery = galleryItems.map((g, i) => ({
@@ -924,9 +946,14 @@ function renderProductEditor(el, prod = null) {
       seo: prodSeo
     };
 
-    const list = Store.getProducts();
-    const next = isEdit ? list.map((p) => (p.id === prod.id ? entry : p)) : [entry, ...list];
-    const saved = Store.setProducts(next);
+    const saved = isEdit
+      ? await Store.updateProduct(prod.id, entry)
+      : await Store.createProduct(entry);
+
+    if (!saved.ok) {
+      showToast(saved.message || 'ذخیره محصول در پایگاه‌داده ناموفق بود.', 'error');
+      return;
+    }
 
     if (isEdit && prod.slug && finalSlug && prod.slug !== finalSlug && document.getElementById('pe-seo-redirect')?.checked) {
       const redirects = Store.getSeoRedirects();
@@ -937,11 +964,6 @@ function renderProductEditor(el, prod = null) {
         note: `تغییر نامک محصول ${title}`
       }, redirects);
       if (chk.ok) Store.setSeoRedirects([chk.normalized, ...redirects]);
-    }
-
-    if (!saved) {
-      showToast('حجم تصاویر در حافظه مرورگر پر شده است. لطفاً عکس‌های کمتری آپلود کنید.', 'error');
-      return;
     }
 
     showToast(isEdit ? 'تغییرات محصول با موفقیت ذخیره شد.' : `محصول «${title}» به فروشگاه اضافه شد.`, 'success');
