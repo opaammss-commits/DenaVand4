@@ -36,12 +36,13 @@ $payload=[
  'paymentMethod'=>'card-transfer',
  'couponCodes'=>['TEST-1000'],
  'customer'=>['name'=>'مشتری آزمایشی','phone'=>'09123456789','email'=>'test@example.ir','province'=>'تهران','city'=>'تهران','address'=>'نشانی آزمایشی کامل برای تست سفارش','postalCode'=>'1234567890','note'=>''],
- 'items'=>[['productId'=>'test-product','variantKey'=>'test-product|گردویی|استاندارد|','color'=>'گردویی','size'=>'استاندارد','customText'=>'','qty'=>2]]
+ 'items'=>[['productId'=>'test-product','variantKey'=>'test-product|گردویی|استاندارد|','color'=>'گردویی','size'=>'استاندارد','customText'=>'','qty'=>2,'price'=>99999999]]
 ];
 $order=$orders->createCheckoutOrder($payload,null,'127.0.0.1');
 if(($order['subtotal']??0)!==200000||($order['discountAmount']??0)!==1000||($order['shippingCost']??0)!==10||($order['total']??0)!==199010)throw new RuntimeException('Server-side order totals did not match expected authoritative values.');
 $again=$orders->createCheckoutOrder($payload,null,'127.0.0.1');
 if(($again['id']??'')!==($order['id']??''))throw new RuntimeException('Idempotency replay created a second order.');
+try{$tampered=$payload;$tampered['customer']['phone']='09123456780';$orders->createCheckoutOrder($tampered,null,'127.0.0.1');throw new RuntimeException('Idempotency key was not bound to customer identity.');}catch(RuntimeException $e){if((int)$e->getCode()!==409)throw $e;}
 try{
  $second=$payload;$second['idempotencyKey']='integration-test-order-key-0002';$second['customer']['phone']='09123456780';
  $orders->createCheckoutOrder($second,null,'127.0.0.1');
