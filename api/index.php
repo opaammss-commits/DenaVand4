@@ -7,7 +7,7 @@ try {
  $path=parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH)?:'/';$method=strtoupper($_SERVER['REQUEST_METHOD']??'GET');
  $cookie=(string)($_COOKIE['dnv_session']??'');$session=$auth->authenticate($cookie!==''?$cookie:null);
  $setSession=static function(array $result):void{ $secure=(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off');setcookie('dnv_session',$result['token'],['expires'=>time()+604800,'path'=>'/','secure'=>$secure,'httponly'=>true,'samesite'=>'Lax']);if(isset($result['csrfToken']))setcookie('dnv_csrf',$result['csrfToken'],['expires'=>time()+604800,'path'=>'/','secure'=>$secure,'httponly'=>false,'samesite'=>'Lax']);Http::json(200,array_diff_key($result,['token'=>true])); };
- if($path==='/api/auth/phone/request-otp'&&$method==='POST'){$b=Http::body();Http::json(200,['ok'=>true]+$auth->requestOtp((string)($b['mobile']??''),(string)($b['purpose']??'register')));}
+ if($path==='/api/auth/phone/request-otp'&&$method==='POST'){$b=Http::body();Http::json(200,['ok'=>true]+$auth->requestOtp((string)($b['mobile']??''),(string)($b['purpose']??'register'),(string)($_SERVER['REMOTE_ADDR']??'')));}
  if($path==='/api/auth/phone/verify-otp'&&$method==='POST'){$b=Http::body();Http::json(200,['ok'=>true]+$auth->checkOtp((string)($b['mobile']??''),(string)($b['otpCode']??$b['code']??''),(string)($b['purpose']??'register')));}
  if($path==='/api/auth/register'&&$method==='POST'){$b=Http::body();$setSession($auth->register($b));}
  if($path==='/api/auth/login'&&$method==='POST'){$b=Http::body();$r=$auth->login($b,(string)($_SERVER['REMOTE_ADDR']??''));if(!empty($r['requiresAdminOtp']))Http::json(200,['ok'=>true]+$r);$setSession($r);}
