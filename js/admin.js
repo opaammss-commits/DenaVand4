@@ -1317,6 +1317,8 @@ function renderCategoriesSection(el) {
           alts[newImg] = newAlt;
           Store.setSeoMediaAlts(alts);
         }
+        const saved = await Store.updateCategory(cat.id, updatedCat);
+        if (!saved.ok) { showToast(saved.message || 'ذخیره دسته‌بندی ناموفق بود.', 'error'); return; }
         if (cat.slug !== newSlug && document.getElementById('ce-redir')?.checked) {
           const redirects = Store.getSeoRedirects();
           const chk = validateRedirectRule({
@@ -1327,8 +1329,6 @@ function renderCategoriesSection(el) {
           }, redirects);
           if (chk.ok) Store.setSeoRedirects([chk.normalized, ...redirects]);
         }
-        const saved = await Store.updateCategory(cat.id, updatedCat);
-        if (!saved.ok) { showToast(saved.message || 'ذخیره دسته‌بندی ناموفق بود.', 'error'); return; }
         closeAdminModal();
         showToast('دسته‌بندی و تنظیمات سئو ذخیره شد.', 'success');
         renderCategoriesSection(el);
