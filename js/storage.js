@@ -65,6 +65,10 @@ const KEYS = {
   ACCOUNT: 'denavand_demo_account'
 };
 
+let discountCampaignCache = [];
+let discountSettingsCache = { ...DEFAULT_DISCOUNT_SETTINGS };
+let discountUsageLogCache = [];
+
 let catalogCache = {
   loaded: false,
   status: 'not_loaded',
@@ -268,75 +272,34 @@ export const Store = {
   getCoupons: () => readJSON(KEYS.COUPONS, DEMO_COUPONS),
   setCoupons: (coupons) => writeJSON(KEYS.COUPONS, coupons),
 
-  // Advanced Discount Management System (API-Ready Repository)
-  getDiscountCampaigns: () => {
-    const saved = readJSON(KEYS.DISCOUNT_CAMPAIGNS, null);
-    if (Array.isArray(saved)) return saved;
-    const seeded = structuredClone(INITIAL_DISCOUNT_CAMPAIGNS);
-    const existingCodes = new Set(
-      seeded.flatMap((c) => (Array.isArray(c.coupons) ? c.coupons.map((cp) => String(cp.code || '').toUpperCase()) : []))
-    );
-    const legacy = readJSON(KEYS.COUPONS, []);
-    if (Array.isArray(legacy)) {
-      legacy.forEach((lc, idx) => {
-        const code = String(lc?.code || '').trim().toUpperCase();
-        if (!code || existingCodes.has(code)) return;
-        existingCodes.add(code);
-        seeded.push({
-          id: `cmp-legacy-${idx}-${code.toLowerCase()}`,
-          title: lc.note || `کد تخفیف ${code}`,
-          description: 'منتقل‌شده از بخش تخفیف‌ها و کدها',
-          application: 'coupon',
-          type: lc.type === 'fixed' ? 'fixed' : 'percent',
-          value: Number(lc.value) || 0,
-          maxDiscountAmount: 0,
-          scope: 'store',
-          active: lc.active !== false,
-          stackable: false,
-          priority: 50,
-          minOrderAmount: Number(lc.minOrder) || 0,
-          minQuantity: 1,
-          startDate: '',
-          startTime: '00:00',
-          endDate: '',
-          endTime: '23:59',
-          maxTotalUsage: 0,
-          maxUsagePerCustomer: 0,
-          firstPurchaseOnly: false,
-          eligibleProducts: [],
-          excludedProducts: [],
-          eligibleCategories: [],
-          eligibleCustomers: [],
-          usedCount: 0,
-          totalDiscountGranted: 0,
-          revenueGenerated: 0,
-          ordersCount: 0,
-          coupons: [{ code, active: lc.active !== false, maxUsage: 0, usedCount: 0, createdAt: new Date().toISOString() }],
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        });
-      });
-    }
-    return seeded;
+  // Discount configuration is server-authoritative. Browser memory is only a view cache.
+  getDiscountCampaigns: () => structuredClone(discountCampaignCache),
+  setDiscountCampaigns: (list) => {
+    const previous = structuredClone(discountCampaignCache);
+    discountCampaignCache = structuredClone(Array.isArray(list) ? list : []);
+    window.dispatchEvent(new CustomEvent('denavand:discount-campaigns-change', { detail: { previous, next: structuredClone(discountCampaignCache) } }));
+    return true;
   },
-  setDiscountCampaigns: (list) => writeJSON(KEYS.DISCOUNT_CAMPAIGNS, Array.isArray(list) ? list : []),
-  getDiscountSettings: () => ({ ...DEFAULT_DISCOUNT_SETTINGS, ...readJSON(KEYS.DISCOUNT_SETTINGS, {}) }),
-  setDiscountSettings: (cfg) => writeJSON(KEYS.DISCOUNT_SETTINGS, { ...DEFAULT_DISCOUNT_SETTINGS, ...(cfg || {}) }),
+  hydrateDiscountData: (campaigns, settings) => {
+    discountCampaignCache = structuredClone(Array.isArray(campaigns) ? campaigns : []);
+    discountSettingsCache = { ...DEFAULT_DISCOUNT_SETTINGS, ...(settings || {}) };
+    return true;
+  },
+  getDiscountSettings: () => ({ ...discountSettingsCache }),
+  setDiscountSettings: (cfg) => {
+    const previous = { ...discountSettingsCache };
+    discountSettingsCache = { ...DEFAULT_DISCOUNT_SETTINGS, ...(cfg || {}) };
+    window.dispatchEvent(new CustomEvent('denavand:discount-settings-change', { detail: { previous, next: { ...discountSettingsCache } } }));
+    return true;
+  },
   getAppliedCoupons: () => {
     const list = readJSON(KEYS.APPLIED_COUPONS, []);
     return Array.isArray(list) ? list.filter((c) => typeof c === 'string' && c.trim()) : [];
   },
   setAppliedCoupons: (codes) => writeJSON(KEYS.APPLIED_COUPONS, [...new Set((Array.isArray(codes) ? codes : []).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean))]),
-  getDiscountUsageLog: () => {
-    const list = readJSON(KEYS.DISCOUNT_USAGE_LOG, []);
-    return Array.isArray(list) ? list : [];
-  },
-  setDiscountUsageLog: (entries) => writeJSON(KEYS.DISCOUNT_USAGE_LOG, Array.isArray(entries) ? entries : []),
-  addDiscountUsageEntries: (entries) => {
-    const current = readJSON(KEYS.DISCOUNT_USAGE_LOG, []);
-    const next = [...(Array.isArray(entries) ? entries : []), ...(Array.isArray(current) ? current : [])];
-    return writeJSON(KEYS.DISCOUNT_USAGE_LOG, next.slice(0, 500));
-  },
+  getDiscountUsageLog: () => structuredClone(discountUsageLogCache),
+  setDiscountUsageLog: (entries) => { discountUsageLogCache = structuredClone(Array.isArray(entries) ? entries : []); return true; },
+  addDiscountUsageEntries: (entries) => { discountUsageLogCache = [...(Array.isArray(entries) ? entries : []), ...discountUsageLogCache].slice(0, 500); return true; },
 
   // CMS & Settings
   getHomepageConfig: () => {
