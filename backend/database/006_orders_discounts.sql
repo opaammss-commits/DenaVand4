@@ -167,6 +167,8 @@ CREATE TABLE IF NOT EXISTS checkout_settings (
  free_shipping_threshold_toman BIGINT UNSIGNED NULL,
  courier_extra_toman BIGINT UNSIGNED NULL,
  allow_guest_checkout TINYINT(1) NOT NULL DEFAULT 1,
+ manual_transfer_enabled TINYINT(1) NOT NULL DEFAULT 0,
+ manual_transfer_instructions VARCHAR(1000) NULL,
  updated_by BIGINT UNSIGNED NULL,
  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
  PRIMARY KEY(id),
