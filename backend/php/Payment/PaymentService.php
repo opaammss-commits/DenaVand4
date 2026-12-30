@@ -426,8 +426,14 @@ final class PaymentService
                 $renew->execute([hash('sha256',$resumeToken),(int)$active['id']]);
                 return ['ok'=>true,'orderId'=>$orderId,'transactionId'=>(int)$active['id'],'providerKey'=>$providerKey,'redirectUrl'=>'https://gateway.zibal.ir/start/'.rawurlencode((string)$active['authority']),'statusToken'=>$resumeToken];
             }
-            $code=$active['status']==='paid'?'ORDER_ALREADY_PAID':'PAYMENT_ATTEMPT_IN_PROGRESS';
-            return ['ok'=>false,'code'=>$code,'transactionId'=>(int)$active['id'],'message'=>$active['status']==='paid'?'این سفارش قبلاً پرداخت شده است.':'برای این سفارش یک تلاش پرداخت فعال یا نیازمند بررسی وجود دارد؛ از ایجاد تراکنش تکراری خودداری شد.'];
+            if(in_array($active['status'],['initiated','verifying'],true)){
+                $pendingToken=rtrim(strtr(base64_encode(random_bytes(32)),'+/','-_'),'=');
+                $renew=$this->pdo->prepare('UPDATE payment_transactions SET status_token_hash=?,status_token_expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY) WHERE id=?');
+                $renew->execute([hash('sha256',$pendingToken),(int)$active['id']]);
+                return ['ok'=>false,'pending'=>true,'status'=>'pending','statusToken'=>$pendingToken,'orderId'=>$orderId,'transactionId'=>(int)$active['id'],'message'=>'نتیجه درخواست قبلی هنوز قطعی نیست. لطفاً پرداخت جدیدی ایجاد نکنید و وضعیت سفارش را پیگیری کنید.'];
+            }
+            $code=$active['status']==='paid'?'ORDER_ALREADY_PAID':($active['status']==='amount_mismatch'?'PAYMENT_AMOUNT_MISMATCH':'PAYMENT_ATTEMPT_IN_PROGRESS');
+            return ['ok'=>false,'code'=>$code,'transactionId'=>(int)$active['id'],'message'=>$active['status']==='paid'?'این سفارش قبلاً پرداخت شده است.':'این سفارش یک تراکنش نیازمند بررسی دارد؛ از ایجاد پرداخت تکراری خودداری شد.'];
         }
 
         // Insert idempotent initiated transaction row first
