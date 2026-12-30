@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use Denavand\Auth\AuthMiddleware;
 use Denavand\Orders\DiscountService;
 use Denavand\Orders\OrderRepository;
 
@@ -57,5 +58,5 @@ $processing=$orders->updateOrderStatus((string)$order['id'],'processing',$ownerI
 if(($processing['status']??'')!=='processing')throw new RuntimeException('Paid order status transition failed.');
 $customers=$orders->listCustomers();
 if(count($customers['items']??[])!==1)throw new RuntimeException('Customer record was not persisted.');
-echo "Order, idempotency, discount cap, status transition and customer persistence tests passed.
-";
+if(!AuthMiddleware::roleCan('owner','payments.verify_manual')||AuthMiddleware::roleCan('order_manager','payments.verify_manual')||AuthMiddleware::roleCan('customer_support','orders.update_status'))throw new RuntimeException('Order/payment RBAC policy test failed.');
+echo "Order, idempotency, discount cap, manual payment, status transition, customer persistence and RBAC tests passed.\\n";
