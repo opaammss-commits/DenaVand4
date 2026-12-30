@@ -189,7 +189,7 @@ export function initAccountPage() {
             <span class="text-muted" style="font-size:0.75rem;">${escapeHTML(acc.email)}</span>
           </div>
           ${tabs.map((t) => `<button type="button" class="account-nav-btn ${t.id === activeTab ? 'active' : ''}" data-acc-tab="${t.id}">${t.label}</button>`).join('')}
-          <button type="button" class="account-nav-btn text-error" id="acc-logout-btn" style="margin-top:0.5rem;border-top:1px solid var(--divider-color);">خروج از حساب نمونه</button>
+          <button type="button" class="account-nav-btn text-error" id="acc-logout-btn" style="margin-top:0.5rem;border-top:1px solid var(--divider-color);">خروج از حساب</button>
         </nav>
 
         <div class="panel">
@@ -197,25 +197,25 @@ export function initAccountPage() {
             <h2 style="font-size:1.2rem;margin-bottom:1rem;">اطلاعات شخصی</h2>
             <form id="profile-form" class="form-grid">
               <div class="field"><label>نام و نام خانوادگی</label><input id="prof-name" class="input" value="${escapeHTML(acc.name)}" /></div>
-              <div class="field"><label>شماره موبایل</label><input id="prof-phone" class="input" value="${escapeHTML(acc.phone)}" /></div>
+              <div class="field"><label>شماره موبایل</label><input id="prof-phone" class="input" value="${escapeHTML(acc.phone)}" readonly /></div>
               <div class="field span-2"><label>ایمیل</label><input id="prof-email" type="email" class="input" value="${escapeHTML(acc.email)}" /></div>
               <div class="span-2"><button type="submit" class="btn btn-primary">ذخیره تغییرات</button></div>
             </form>` : ''}
 
           ${activeTab === 'orders' ? `
-            <h2 style="font-size:1.2rem;margin-bottom:0.5rem;">تاریخچه سفارش‌ها (نمونه)</h2>
-            <p class="text-muted" style="font-size:0.8rem;margin-bottom:1rem;">این فهرست شامل داده‌های نمونه برای نمایش ساختار پیگیری سفارش است.</p>
+            <h2 style="font-size:1.2rem;margin-bottom:0.5rem;">تاریخچه سفارش‌ها</h2>
+            <p class="text-muted" style="font-size:0.8rem;margin-bottom:1rem;">سفارش‌های ثبت‌شده در حساب شما از پایگاه‌داده دریافت می‌شوند.</p>
             <div class="table-wrap">
               <table class="admin-table">
                 <thead><tr><th>شماره سفارش</th><th>تاریخ</th><th>اقلام</th><th>مبلغ کل</th><th>وضعیت</th></tr></thead>
                 <tbody>
-                  ${orders.map((o) => `
+                  ${orders.length ? orders.map((o) => `
                     <tr>
                       <td class="mono">${escapeHTML(o.id)}</td>
                       <td class="tabular">${escapeHTML(o.date)}</td>
                       <td class="tabular">${toPersianDigits(o.itemsCount)} کالا</td>
                       <td class="tabular">${formatToman(o.total)}</td>
-                      <td><span class="status-text status-text--${o.statusKey}">${escapeHTML(o.status)}</span></td>
+                      <td><span class="status-text status-text--${o.statusKey}">${escapeHTML(({pending_payment:'در انتظار پرداخت',paid:'پرداخت‌شده',processing:'در حال تولید',ready_to_ship:'آماده ارسال',shipped:'ارسال‌شده',delivered:'تحویل‌شده',cancelled:'لغوشده',refunded:'مستردشده'})[o.status] || o.status)}</span></td>
                     </tr>`).join('')}
                 </tbody>
               </table>
@@ -236,9 +236,11 @@ export function initAccountPage() {
             </div>
             <form id="add-addr-form" class="form-grid" style="border-top:1px solid var(--divider-color);padding-top:1.25rem;">
               <div class="field"><label>عنوان نشانی</label><input id="ad-title" class="input" placeholder="مثلاً: محل کار" required /></div>
+              <div class="field"><label>استان</label><input id="ad-province" class="input" placeholder="تهران" required /></div>
               <div class="field"><label>شهر</label><input id="ad-city" class="input" placeholder="تهران" required /></div>
               <div class="field span-2"><label>نشانی کامل</label><input id="ad-line" class="input" required /></div>
               <div class="field"><label>کد پستی</label><input id="ad-postal" class="input mono" maxlength="10" required /></div>
+              <div class="field"><label class="check-label"><input id="ad-default" type="checkbox"> نشانی پیش‌فرض</label></div>
               <div class="span-2"><button type="submit" class="btn btn-secondary">افزودن نشانی جدید</button></div>
             </form>` : ''}
 
@@ -280,45 +282,48 @@ export function initAccountPage() {
       b.addEventListener('click', () => { activeTab = b.dataset.accTab; render(); })
     );
 
-    root.querySelector('#acc-logout-btn')?.addEventListener('click', () => {
-      Store.setAccount({ ...acc, loggedIn: false });
-      showToast('از حساب نمونه خارج شدید.', 'info');
+    root.querySelector('#acc-logout-btn')?.addEventListener('click', async () => {
+      const result = await logoutSession();
+      if (!result.ok) { showToast(result.message || 'خروج از حساب ناموفق بود.', 'error'); return; }
+      accountProfile = null;
+      customerOrders = [];
+      showToast('از حساب کاربری خارج شدید.', 'info');
       render();
     });
 
-    root.querySelector('#profile-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      Store.setAccount({
-        ...acc,
+    root.querySelector('#profile-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const result = await updateCustomerProfile({
         name: document.getElementById('prof-name').value.trim(),
-        phone: document.getElementById('prof-phone').value.trim(),
         email: document.getElementById('prof-email').value.trim()
       });
-      showToast('اطلاعات کاربری ذخیره شد.', 'success');
+      if (!result.ok || !result.profile) { showToast(result.message || 'ذخیره اطلاعات کاربری ناموفق بود.', 'error'); return; }
+      accountProfile = result.profile;
+      showToast('اطلاعات حساب در پایگاه‌داده ذخیره شد.', 'success');
       render();
     });
 
-    root.querySelector('#add-addr-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const nextAddr = {
-        id: `addr-${Date.now()}`,
+    root.querySelector('#add-addr-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const result = await createCustomerAddress({
         title: document.getElementById('ad-title').value.trim(),
-        province: 'ایران',
+        province: document.getElementById('ad-province').value.trim(),
         city: document.getElementById('ad-city').value.trim(),
         address: document.getElementById('ad-line').value.trim(),
-        postalCode: document.getElementById('ad-postal').value.trim()
-      };
-      Store.setAccount({ ...acc, addresses: [...(acc.addresses || []), nextAddr] });
-      showToast('نشانی جدید اضافه شد.', 'success');
-      render();
+        postalCode: toEnglishDigits(document.getElementById('ad-postal').value.trim()),
+        isDefault: document.getElementById('ad-default').checked
+      });
+      if (!result.ok) { showToast(result.message || 'ذخیره نشانی ناموفق بود.', 'error'); return; }
+      try { await loadAccountData(); showToast('نشانی در پایگاه‌داده ذخیره شد.', 'success'); render(); }
+      catch (error) { showToast(error.message || 'بازیابی نشانی‌ها ناموفق بود.', 'error'); }
     });
 
-    root.querySelectorAll('[data-del-addr]').forEach((b) =>
-      b.addEventListener('click', () => {
-        Store.setAccount({ ...acc, addresses: (acc.addresses || []).filter((a) => a.id !== b.dataset.delAddr) });
-        render();
-      })
-    );
+    root.querySelectorAll('[data-del-addr]').forEach((button) => button.addEventListener('click', async () => {
+      const result = await deleteCustomerAddress(button.dataset.delAddr);
+      if (!result.ok) { showToast(result.message || 'حذف نشانی ناموفق بود.', 'error'); return; }
+      try { await loadAccountData(); showToast('نشانی حذف شد.', 'success'); render(); }
+      catch (error) { showToast(error.message || 'بازیابی نشانی‌ها ناموفق بود.', 'error'); }
+    }));
 
     root.querySelectorAll('[data-acc-unwish]').forEach((b) =>
       b.addEventListener('click', () => { toggleWishlist(b.dataset.accUnwish); render(); })
@@ -326,4 +331,15 @@ export function initAccountPage() {
   }
 
   render();
+  restoreServerSession().then(async (result) => {
+    const session = getAuthSession();
+    if (result.ok && session.authenticated && session.user?.role === 'customer') {
+      try { await loadAccountData(); }
+      catch (error) { showToast(error.message || 'دریافت اطلاعات حساب ناموفق بود.', 'error'); }
+    } else if (result.ok && session.authenticated && session.user?.role !== 'customer') {
+      await logoutSession();
+    }
+    authReady = true;
+    render();
+  }).catch(() => { authReady = true; render(); });
 }
