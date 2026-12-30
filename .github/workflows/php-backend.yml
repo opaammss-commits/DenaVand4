@@ -73,3 +73,7 @@ jobs:
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/000_core_identity.sql
       - name: Run MySQL authentication integration tests
         run: php backend/php/tests/auth-mysql-integration.php
+      - name: Apply catalog schema
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/005_catalog.sql
+      - name: Run MySQL catalog integration tests
+        run: php backend/php/tests/catalog-mysql-integration.php
