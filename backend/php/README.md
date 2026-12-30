@@ -109,6 +109,10 @@ Checkout configuration must be completed by an owner before orders can be create
 
 Coupon usage caps, per-customer limits, first-purchase rules, date windows, product/category eligibility and stacking settings are evaluated on the server. Redemption counts are updated in the same order transaction. A coupon that fails server validation blocks checkout.
 
+Customer account endpoints are mounted after migration `007_customer_accounts.sql`:
+- `GET /api/account/profile` and `PUT /api/account/profile` — authenticated customer profile.
+- `GET /api/account/addresses`, `POST /api/account/addresses`, `PUT /api/account/addresses/{id}`, `DELETE /api/account/addresses/{id}` — owner-scoped address book with one default address per account.
+
 **Important boundary:** this stage adds the database-backed API and service layer. The existing storefront checkout and admin order/discount screens are not yet switched to these endpoints; that is a separate frontend integration stage. Online gateway initiation/callback routing is also not yet wired into the central router, and Zibal remains a stub adapter. No order is considered paid until the payment service verifies it server-to-server. Real payment testing remains prohibited without explicit approval.
 
 The checkout settings row is intentionally unconfigured after migration. The owner must enter actual shipping charges and any manual-transfer details; no demo defaults are treated as production values.
