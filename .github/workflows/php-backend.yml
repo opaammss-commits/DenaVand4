@@ -80,6 +80,8 @@ jobs:
           node --check js/account-page.js
           node --check js/checkout-page.js
           node --check js/payment-client.js
+          node --check js/lasercalc-client.js
+          node --check js/lasercalc-admin.js
       - name: Install frontend dependencies and build
         run: npm install --no-package-lock --no-audit --no-fund && npm run build
       - name: Run pure authentication validation tests
@@ -112,3 +114,5 @@ jobs:
         run: php backend/php/tests/customer-account-mysql-integration.php
       - name: Run payment adapter validation tests
         run: php backend/php/tests/payment-adapter-validation.php
+      - name: Run LaserCalc provider integration tests
+        run: php backend/php/tests/lasercalc-provider-mysql-integration.php
