@@ -6,6 +6,8 @@
 import { Store } from './storage.js';
 import { escapeHTML, formatToman, renderMedia, showToast, toEnglishDigits, toPersianDigits } from './utils.js';
 import { getWishlist, toggleWishlist } from './wishlist.js';
+import { getAuthSession, restoreServerSession, loginWithMobilePassword, registerWithMobilePassword, logoutSession, requestPhoneVerificationOtp, resetPasswordWithOtp } from './auth-client.js';
+import { fetchCustomerOrders, fetchCustomerProfile, updateCustomerProfile, createCustomerAddress, deleteCustomerAddress } from './orders-client.js';
 
 export function initAccountPage() {
   const root = document.getElementById('account-root');
@@ -13,17 +15,31 @@ export function initAccountPage() {
 
   let activeTab = 'profile';
   let authMode = 'login';
+  let authReady = false;
+  let accountProfile = null;
+  let customerOrders = [];
+
+  async function loadAccountData() {
+    const [profileRes, ordersRes] = await Promise.all([fetchCustomerProfile(), fetchCustomerOrders({ limit: 100 })]);
+    if (!profileRes.ok || !profileRes.profile) throw new Error(profileRes.message || 'دریافت اطلاعات حساب ناموفق بود.');
+    accountProfile = profileRes.profile;
+    customerOrders = ordersRes.ok ? ordersRes.items : [];
+  }
 
   function render() {
-    const acc = Store.getAccount();
-    const orders = Store.getOrders();
+    if (!authReady) {
+      root.innerHTML = '<div class="panel text-muted">در حال بررسی نشست امن حساب کاربری...</div>';
+      return;
+    }
+    const acc = accountProfile ? { loggedIn: true, id: accountProfile.id, name: accountProfile.name, phone: accountProfile.mobile, email: accountProfile.email, addresses: accountProfile.addresses || [] } : { loggedIn: false, name: '', phone: '', email: '', addresses: [] };
+    const orders = customerOrders;
     const products = Store.getProducts();
 
     if (!acc.loggedIn) {
       root.innerHTML = `
         <div class="container-narrow" style="padding-inline:0;max-width:460px;margin-inline:auto;">
           <div class="notice-bar" style="margin-bottom:1.25rem;">
-            نسخه نمایشی رابط کاربری حساب کاربری — احراز هویت واقعی پس از اتصال به بک‌اند PHP/MySQL فعال می‌شود.
+            ورود و ثبت‌نام با شماره موبایل و رمز عبور انجام می‌شود. اطلاعات حساب و سفارش‌ها فقط پس از تأیید سرور نمایش داده می‌شوند.
           </div>
           <div class="panel">
             <div class="filter-tabs" style="margin-bottom:1.25rem;">
@@ -35,15 +51,15 @@ export function initAccountPage() {
             ${authMode === 'login' ? `
               <form id="auth-login-form" style="display:flex;flex-direction:column;gap:1rem;" novalidate>
                 <div class="field">
-                  <label for="login-email">ایمیل یا شماره موبایل</label>
-                  <input id="login-email" class="input" value="${escapeHTML(acc.email)}" required />
+                  <label for="login-mobile">شماره موبایل</label>
+                  <input id="login-mobile" class="input mono" inputmode="numeric" autocomplete="tel" placeholder="09123456789" required />
                 </div>
                 <div class="field">
                   <label for="login-pass">رمز عبور</label>
                   <input id="login-pass" type="password" class="input" placeholder="حداقل ۶ کاراکتر" required />
                 </div>
                 <span class="field-error" id="auth-err"></span>
-                <button type="submit" class="btn btn-primary btn-block">ورود به حساب نمونه</button>
+                <button type="submit" class="btn btn-primary btn-block">ورود امن به حساب</button>
               </form>` : ''}
 
             ${authMode === 'register' ? `
@@ -57,20 +73,24 @@ export function initAccountPage() {
                   <input id="reg-phone" class="input mono" placeholder="09123456789" required />
                 </div>
                 <div class="field">
-                  <label for="reg-email">ایمیل</label>
-                  <input id="reg-email" type="email" class="input" placeholder="name@example.ir" required />
+                  <label for="reg-password">رمز عبور</label>
+                  <input id="reg-password" type="password" class="input" autocomplete="new-password" required />
+                </div>
+                <div class="field">
+                  <label for="reg-otp">کد تأیید پیامکی</label>
+                  <input id="reg-otp" class="input mono" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required />
+                  <button type="button" class="btn btn-ghost btn-sm" id="reg-send-otp">ارسال کد تأیید</button>
                 </div>
                 <span class="field-error" id="auth-err"></span>
-                <button type="submit" class="btn btn-primary btn-block">ایجاد حساب نمونه</button>
+                <button type="submit" class="btn btn-primary btn-block">ایجاد حساب کاربری</button>
               </form>` : ''}
 
             ${authMode === 'recover' ? `
               <form id="auth-rec-form" style="display:flex;flex-direction:column;gap:1rem;">
-                <div class="field">
-                  <label for="rec-email">ایمیل ثبت‌شده</label>
-                  <input id="rec-email" type="email" class="input" placeholder="name@example.ir" required />
-                </div>
-                <button type="submit" class="btn btn-primary btn-block">ارسال لینک بازیابی (نمایشی)</button>
+                <div class="field"><label for="rec-mobile">شماره موبایل</label><input id="rec-mobile" class="input mono" inputmode="numeric" required /></div>
+                <div class="field"><label for="rec-otp">کد پیامکی</label><input id="rec-otp" class="input mono" inputmode="numeric" maxlength="6" required /><button type="button" class="btn btn-ghost btn-sm" id="rec-send-otp">ارسال کد بازیابی</button></div>
+                <div class="field"><label for="rec-password">رمز عبور جدید</label><input id="rec-password" type="password" class="input" required /></div>
+                <button type="submit" class="btn btn-primary btn-block">ثبت رمز عبور جدید</button>
               </form>` : ''}
           </div>
         </div>`;
