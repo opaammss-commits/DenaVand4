@@ -1,0 +1,6 @@
+Options -Indexes
+RewriteEngine On
+RewriteRule ^api(?:/.*)?$ api/index.php [QSA,L]
+<FilesMatch "^(\.env|config\.php|composer\.(json|lock))$">
+ Require all denied
+</FilesMatch>
