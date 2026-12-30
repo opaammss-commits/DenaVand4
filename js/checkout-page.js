@@ -109,7 +109,7 @@ export function initCheckoutPage() {
   }
 
   const items = getCartItems();
-  const settings = Store.getSettings();
+  let settings = Store.getSettings();
 
   if (!items.length) {
     root.innerHTML = `
@@ -162,7 +162,7 @@ export function initCheckoutPage() {
 
   function calcShipping(afterDiscount) {
     if (afterDiscount >= settings.freeShippingThreshold && shippingMethod === 'post') return 0;
-    return shippingMethod === 'courier' ? settings.shippingCost + 75000 : settings.shippingCost;
+    return shippingMethod === 'courier' ? settings.shippingCost + Number(settings.courierExtra || 0) : settings.shippingCost;
   }
 
   function saveDomFormState() {
@@ -254,7 +254,7 @@ export function initCheckoutPage() {
                   <input type="radio" name="shipping" value="courier" ${shippingMethod === 'courier' ? 'checked' : ''} />
                   <span>پیک اختصاصی تهران (هماهنگی تلفنی)</span>
                 </span>
-                <span class="tabular text-muted">${formatToman(settings.shippingCost + 75000)}</span>
+                <span class="tabular text-muted">${formatToman(settings.shippingCost + Number(settings.courierExtra || 0))}</span>
               </label>
             </div>
 
@@ -525,6 +525,7 @@ export function initCheckoutPage() {
   Promise.all([fetchPublicPaymentMethods(), fetchPublicCheckoutSettings()]).then(([methodsRes, settingsRes]) => {
     if (orderSubmitted) return;
     const checkout = settingsRes.settings || {};
+    if (checkout.ready) settings = { ...settings, shippingCost: Number(checkout.shippingCost || 0), freeShippingThreshold: Number(checkout.freeShippingThreshold || 0), courierExtra: Number(checkout.courierExtra || 0) };
     gatewayState = {
       loading: false,
       backendUnavailable: Boolean(methodsRes.backendUnavailable || settingsRes.backendUnavailable),
