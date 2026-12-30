@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS products (
   is_customizable TINYINT(1) NOT NULL DEFAULT 0,
   masonry_ratio VARCHAR(32) NULL,
   image_url VARCHAR(1000) NULL,
+  art_preset VARCHAR(100) NULL,
   gallery_json JSON NOT NULL,
   dimensions VARCHAR(255) NULL,
   weight VARCHAR(120) NULL,
