@@ -134,6 +134,25 @@ final class OrderRepository
 
     private function releaseInventoryReservations(string $orderId,int $actorId): void { $q=$this->pdo->prepare("SELECT id,product_id,quantity FROM order_items WHERE order_id=? AND inventory_state='reserved' FOR UPDATE");$q->execute([$orderId]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);$update=$this->pdo->prepare('UPDATE products SET stock=stock+?,version=version+1 WHERE id=?');$movement=$this->pdo->prepare("INSERT INTO product_inventory_movements(product_id,order_id,order_item_id,movement_type,quantity_delta,actor_user_id,note) VALUES(?,?,?,'order_release',?,?,?)");foreach($rows as $row){$qty=(int)$row['quantity'];$update->execute([$qty,(string)$row['product_id']]);$movement->execute([(string)$row['product_id'],$orderId,(int)$row['id'],$qty,$actorId,'آزادسازی موجودی سفارش لغوشده']);}$q=$this->pdo->prepare("UPDATE order_items SET inventory_state='released' WHERE order_id=? AND inventory_state='reserved'");$q->execute([$orderId]); }
 
+    public function markGatewayPaymentPaid(string $orderId,array $payment): void
+    {
+        $this->pdo->beginTransaction();
+        try{
+            $q=$this->pdo->prepare('SELECT status,payment_status,payment_method,payment_gateway_id,total_toman FROM orders WHERE id=? FOR UPDATE');$q->execute([$orderId]);$order=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$order)throw new RuntimeException('سفارش مربوط به تراکنش درگاه یافت نشد.',404);
+            if($order['payment_status']==='paid'&&$order['status']!=='pending_payment'){$this->pdo->commit();return;}
+            if($order['status']!=='pending_payment'||$order['payment_status']!=='pending'||!str_starts_with((string)$order['payment_method'],'gateway'))throw new RuntimeException('سفارش در وضعیت قابل پرداخت آنلاین نیست.',409);
+            if((int)$order['payment_gateway_id']!==(int)($payment['gatewayId']??0))throw new RuntimeException('درگاه تراکنش با درگاه ثبت‌شده سفارش مطابقت ندارد.',409);
+            $expected=(int)$order['total_toman']*10;if($expected<1||$expected!==(int)($payment['amountIrr']??0))throw new RuntimeException('مبلغ تراکنش با مبلغ سفارش مطابقت ندارد.',409);
+            $reference=$this->text((string)($payment['referenceId']??''),191,true);if($reference==='')throw new RuntimeException('شماره مرجع پرداخت معتبر نیست.');
+            $q=$this->pdo->prepare("UPDATE orders SET payment_status='paid',status='paid',payment_reference_id=?,paid_amount_irr=?,paid_at=UTC_TIMESTAMP() WHERE id=? AND payment_status='pending'");$q->execute([$reference,$expected,$orderId]);
+            if($q->rowCount()!==1)throw new RuntimeException('وضعیت پرداخت سفارش هم‌زمان تغییر کرده است.',409);
+            $q=$this->pdo->prepare("INSERT INTO order_status_history(order_id,old_status,new_status,note,actor_user_id,ip_address) VALUES(?,'pending_payment','paid',?,NULL,NULL)");$q->execute([$orderId,'تأیید سروربه‌سرور درگاه؛ تراکنش #'.(int)($payment['transactionId']??0)]);
+            $this->commitInventoryReservations($orderId);
+            $this->pdo->commit();
+        }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+
     public function verifyManualPayment(string $id,int $actorId,?string $ip,string $reference,string $note=''): array
     {
         $reference=$this->text($reference,191,true);if(mb_strlen($reference)<4)throw new InvalidArgumentException('شماره پیگیری پرداخت معتبر نیست.');
