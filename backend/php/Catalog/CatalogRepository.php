@@ -23,11 +23,13 @@ final class CatalogRepository
         }
         if (!empty($filters['q'])) {
             $filters['q'] = $this->text($filters['q'], 100);
-            $where[] = '(p.title LIKE :q1 OR p.code LIKE :q2 OR p.description LIKE :q3)';
+            $where[] = '(p.title LIKE :q1 OR p.code LIKE :q2 OR p.description LIKE :q3 OR p.material_label LIKE :q4 OR p.product_type LIKE :q5)';
             $escapedQuery = '%' . $this->likeEscape((string)$filters['q']) . '%';
             $params[':q1'] = $escapedQuery;
             $params[':q2'] = $escapedQuery;
             $params[':q3'] = $escapedQuery;
+            $params[':q4'] = $escapedQuery;
+            $params[':q5'] = $escapedQuery;
         }
         if (!empty($filters['material'])) {
             $where[] = 'p.material = :material';
