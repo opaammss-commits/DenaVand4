@@ -70,6 +70,9 @@ function showLogin(root, mountAdmin, error = '') {
       showDashboard(root, mountAdmin);
       return;
     }
+    if (result.ok && result.user && !ADMIN_ROLES.has(result.user.role)) {
+      await logoutSession();
+    }
     showLogin(root, mountAdmin, result.message || 'ورود انجام نشد. اطلاعات را بررسی کنید.');
   });
 }
