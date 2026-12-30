@@ -10,7 +10,7 @@ try {
  if($path==='/api/auth/phone/request-otp'&&$method==='POST'){$b=Http::body();Http::json(200,['ok'=>true]+$auth->requestOtp((string)($b['mobile']??''),(string)($b['purpose']??'register')));}
  if($path==='/api/auth/phone/verify-otp'&&$method==='POST'){$b=Http::body();Http::json(200,['ok'=>true]+$auth->checkOtp((string)($b['mobile']??''),(string)($b['otpCode']??$b['code']??''),(string)($b['purpose']??'register')));}
  if($path==='/api/auth/register'&&$method==='POST'){$b=Http::body();$setSession($auth->register($b));}
- if($path==='/api/auth/login'&&$method==='POST'){$b=Http::body();$r=$auth->login($b);if(!empty($r['requiresAdminOtp']))Http::json(200,['ok'=>true]+$r);$setSession($r);}
+ if($path==='/api/auth/login'&&$method==='POST'){$b=Http::body();$r=$auth->login($b,(string)($_SERVER['REMOTE_ADDR']??''));if(!empty($r['requiresAdminOtp']))Http::json(200,['ok'=>true]+$r);$setSession($r);}
  if($path==='/api/auth/admin/verify-otp'&&$method==='POST'){$b=Http::body();$setSession($auth->verifyAdminOtp($b));}
  if($path==='/api/auth/password/reset'&&$method==='POST'){$b=Http::body();Http::json(200,['ok'=>true]+$auth->resetPassword($b));}
  if($path==='/api/auth/me'&&$method==='GET'){Http::json(200,['ok'=>true,'authenticated'=>(bool)$session,'user'=>$session['user']??null]);}
