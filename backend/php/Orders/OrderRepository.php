@@ -76,7 +76,7 @@ final class OrderRepository
             return $this->getOrder($orderId)??throw new RuntimeException('سفارش ثبت شد اما بازیابی آن ناموفق بود.',500);
         }catch(Throwable $e){
             if($this->pdo->inTransaction())$this->pdo->rollBack();
-            if($e instanceof PDOException&&str_contains($e->getMessage(),'uq_orders_idempotency')){$existing=$this->findByIdempotency($key);if($existing)return $existing;}
+            if($e instanceof PDOException&&(str_contains($e->getMessage(),'uq_orders_idempotency')||(string)$e->getCode()==='23000')){$existing=$this->findByIdempotency($key);if($existing)return $existing;}
             throw $e;
         }
     }
@@ -101,7 +101,7 @@ final class OrderRepository
         $q=$this->pdo->prepare('SELECT o.*,c.email customer_record_email FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.id=? LIMIT 1');$q->execute([$id]);$o=$q->fetch(PDO::FETCH_ASSOC);if(!$o)return null;
         $items=$this->pdo->prepare('SELECT * FROM order_items WHERE order_id=? ORDER BY id');$items->execute([$id]);
         $o['items']=array_map(function($r){$v=json_decode((string)$r['variant_json'],true)?:[];return ['id'=>$r['product_id'],'code'=>$r['product_code'],'title'=>$r['product_title'],'qty'=>(int)$r['quantity'],'price'=>(int)$r['unit_price_toman'],'discount'=>(int)$r['line_discount_toman'],'total'=>(int)$r['line_total_toman'],'color'=>$v['color']??'','size'=>$v['size']??'','customText'=>$v['customText']??''];},$items->fetchAll(PDO::FETCH_ASSOC));
-        $o['id']=(string)$o['id'];$o['total']=(int)$o['total_toman'];$o['subtotal']=(int)$o['subtotal_toman'];$o['discountAmount']=(int)$o['discount_toman'];$o['shippingCost']=(int)$o['shipping_cost_toman'];$o['itemsCount']=(int)$o['total_quantity'];$o['statusKey']=$this->statusKey((string)$o['status']);$o['date']=(string)$o['created_at'];
+        $o['id']=(string)$o['id'];$o['total']=(int)$o['total_toman'];$o['subtotal']=(int)$o['subtotal_toman'];$o['discountAmount']=(int)$o['discount_toman'];$o['shippingCost']=(int)$o['shipping_cost_toman'];$o['itemsCount']=(int)$o['total_quantity'];$o['statusKey']=$this->statusKey((string)$o['status']);$o['date']=(string)$o['created_at'];$o['paymentStatus']=(string)$o['payment_status'];$o['paymentMethod']=(string)$o['payment_method'];$o['appliedDiscounts']=json_decode((string)$o['discount_snapshot'],true)?:[];
         return $o;
     }
 
