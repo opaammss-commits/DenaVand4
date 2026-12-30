@@ -139,7 +139,7 @@ final class OrderRepository
             $duplicate=$this->pdo->prepare('SELECT id FROM orders WHERE manual_payment_reference=? AND id<>? LIMIT 1 FOR UPDATE');$duplicate->execute([$reference,$id]);if($duplicate->fetchColumn())throw new RuntimeException('این شماره پیگیری قبلاً برای سفارش دیگری ثبت شده است.',409);
             $amount=(int)$row['total_toman'];if($amount<1||$amount>900000000000000)throw new RuntimeException('مبلغ سفارش برای تأیید دستی معتبر نیست.',409);
             $q=$this->pdo->prepare("UPDATE orders SET payment_status='paid',status='paid',payment_reference_id=?,manual_payment_reference=?,paid_amount_irr=?,paid_at=UTC_TIMESTAMP() WHERE id=? AND payment_status='pending'");
-            $q->execute([$reference,$reference,$amount*10,$id]);if($q->rowCount()!==1)throw new RuntimeException('وضعیت پرداخت هم‌زمان تغییر کرده است.',409);
+            try{$q->execute([$reference,$reference,$amount*10,$id]);}catch(PDOException $e){if((string)$e->getCode()==='23000')throw new RuntimeException('این شماره پیگیری قبلاً ثبت شده است.',409);throw $e;}if($q->rowCount()!==1)throw new RuntimeException('وضعیت پرداخت هم‌زمان تغییر کرده است.',409);
             $q=$this->pdo->prepare("INSERT INTO order_status_history(order_id,old_status,new_status,note,actor_user_id,ip_address) VALUES(?,'pending_payment','paid',?,?,?)");
             $q->execute([$id,$this->text($note,500),$actorId,$ip]);$this->pdo->commit();return $this->getOrder($id)??[];
         }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
