@@ -40,3 +40,48 @@ Instantiate `PaymentGatewayRegistry`, `CredentialVault`, `PaymentService`, and `
 3. Verify the returned `amount` matches `$transaction['amount_irr']` and return the official `referenceId`.
 4. Set `supportsConnectionTest => true` in `getMetadata()` once real testing works.
 5. Register any brand-new adapter inside `PaymentGatewayRegistry.php` — no admin UI redesign is required.
+
+
+## 5. Core Backend Bootstrap
+
+- Copy `config.example.php` to a private `config.php` outside the public web root.
+- Configure HTTPS `app.base_url`, MySQL credentials, and a random base64-encoded 32-byte `security.app_key`.
+- Point the API web root at `backend/php/public` (or route `/api/*` to its `index.php`).
+- The backend uses the local Composer-free autoloader and PHP 8.2+ PDO MySQL; no Node.js, Composer or SSH is required on the production host.
+- Apply migrations in the order listed in `backend/database/README.md` after taking a verified database backup.
+
+## 6. Authentication and Administrative Authorization
+
+The core auth API is mounted in `bootstrap.php`:
+
+- `POST /api/auth/register`
+- `POST /api/auth/login`
+- `POST /api/auth/logout`
+- `GET /api/auth/me`
+- `POST /api/auth/password/reset`
+- `POST /api/auth/phone/request-otp`
+- `POST /api/auth/phone/verify-otp`
+
+Customer accounts use mobile + password. Every admin role (`owner`, `customer_support`, `order_manager`) must complete SMS OTP after password verification. Admin sessions are tagged with `auth_level = sms_2fa`; `AuthMiddleware` refuses admin access without that assurance level.
+
+SMS is fail-closed by default. The included `generic_json` transport requires a provider HTTPS endpoint and credentials in private server configuration. It is not considered production-ready until real delivery is configured and verified.
+
+## 7. Catalog API
+
+The catalog schema is `backend/database/005_catalog.sql`. It seeds the existing eight category definitions, but intentionally does not seed demo product prices or stock.
+
+Public endpoints:
+- `GET /api/catalog/products` — supports category, q, sort, limit, offset, featured and customizable filters.
+- `GET /api/catalog/products/{id}`
+- `GET /api/catalog/categories`
+
+Protected admin endpoints:
+- `GET /api/admin/catalog/products` — owner and order manager read access.
+- `POST /api/admin/catalog/products`
+- `PUT /api/admin/catalog/products/{id}`
+- `DELETE /api/admin/catalog/products/{id}` — soft delete.
+- `POST /api/admin/catalog/categories`
+- `PUT /api/admin/catalog/categories/{id}`
+- `DELETE /api/admin/catalog/categories/{id}`
+
+Product/category mutations require the owner role, SMS-assured admin session and exact same-origin request. Prices are integer Toman values; nested galleries, variants, colors, size prices, collections and SEO are stored as JSON. Product image uploads are not yet part of this API; only safe HTTPS or root-relative media URLs are accepted.
