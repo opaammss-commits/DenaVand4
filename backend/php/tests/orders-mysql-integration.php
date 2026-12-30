@@ -13,7 +13,9 @@ $pdo = new PDO(
     [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]
 );
 
-$pdo->prepare("INSERT INTO users(mobile,password_hash,role,is_active,mobile_verified_at) VALUES('09120000001',?,'owner',1,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE role='owner'")->execute([password_hash('TestOwner123',PASSWORD_DEFAULT)]);\n$ownerId=(int)$pdo->query("SELECT id FROM users WHERE mobile='09120000001'")->fetchColumn();\n$pdo->exec("INSERT INTO products(id,code,slug,title,category_id,price_toman,is_available,gallery_json,colors_json,sizes_json,size_prices_json,collections_json) VALUES('test-product','TEST-001','test-product','محصول آزمایشی','wall-art',100000,1,JSON_ARRAY(),JSON_ARRAY(),JSON_ARRAY('استاندارد'),JSON_OBJECT(),JSON_ARRAY())");
+$pdo->prepare("INSERT INTO users(mobile,password_hash,role,is_active,mobile_verified_at) VALUES('09120000001',?,'owner',1,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE role='owner'")->execute([password_hash('TestOwner123',PASSWORD_DEFAULT)]);
+$ownerId=(int)$pdo->query("SELECT id FROM users WHERE mobile='09120000001'")->fetchColumn();
+$pdo->exec("INSERT INTO products(id,code,slug,title,category_id,price_toman,is_available,gallery_json,colors_json,sizes_json,size_prices_json,collections_json) VALUES('test-product','TEST-001','test-product','محصول آزمایشی','wall-art',100000,1,JSON_ARRAY(),JSON_ARRAY(),JSON_ARRAY('استاندارد'),JSON_OBJECT(),JSON_ARRAY())");
 $pdo->exec("UPDATE checkout_settings SET is_configured=1,shipping_cost_toman=10,free_shipping_threshold_toman=1000000,courier_extra_toman=20,manual_transfer_enabled=1,manual_transfer_instructions='اطلاعات آزمایشی پرداخت' WHERE id=1");
 $config=[
  'description'=>'integration test','application'=>'coupon','type'=>'fixed','value'=>1000,'maxDiscountAmount'=>0,
@@ -51,4 +53,5 @@ $cancelled=$orders->updateOrderStatus((string)$order['id'],'cancelled',$ownerId,
 if(($cancelled['status']??'')!=='cancelled')throw new RuntimeException('Order status transition failed.');
 $customers=$orders->listCustomers();
 if(count($customers['items']??[])!==1)throw new RuntimeException('Customer record was not persisted.');
-echo "Order, idempotency, discount cap, status transition and customer persistence tests passed.\n";
+echo "Order, idempotency, discount cap, status transition and customer persistence tests passed.
+";
