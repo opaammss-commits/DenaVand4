@@ -29,12 +29,17 @@ final class AuthMiddleware
             Router::json(403, ['ok' => false, 'code' => 'ADMIN_2FA_REQUIRED', 'message' => 'ورود مدیریتی تأییدشده با پیامک الزامی است.']);
             exit;
         }
-        $permissions = self::ROLE_PERMISSIONS[(string)$user['role']] ?? [];
-        if (!in_array('*', $permissions, true) && !in_array($permission, $permissions, true)) {
+        if (!self::roleCan((string)$user['role'], $permission)) {
             Router::json(403, ['ok' => false, 'code' => 'PERMISSION_DENIED', 'message' => 'نقش کاربری شما مجوز این عملیات را ندارد.']);
             exit;
         }
         return ['userId' => (int)$user['id'], 'ip' => $this->clientIp(), 'role' => (string)$user['role']];
+    }
+
+    public static function roleCan(string $role, string $permission): bool
+    {
+        $permissions = self::ROLE_PERMISSIONS[$role] ?? [];
+        return in_array('*', $permissions, true) || in_array($permission, $permissions, true);
     }
 
     /** Use for cookie-authenticated state changes, alongside the permission check. */
