@@ -55,6 +55,14 @@ jobs:
             php -l "$file"
           done
           php -l config.example.php
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check authentication JavaScript syntax
+        run: |
+          node --check js/auth-client.js
+          node --check js/admin-auth.js
+          node --check js/admin.js
       - name: Run pure authentication validation tests
         run: php backend/php/tests/auth-validation.php
       - name: Apply core identity schema
