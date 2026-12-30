@@ -121,6 +121,7 @@ final class OrderRepository
             if(!$row)throw new RuntimeException('سفارش یافت نشد.',404);
             $old=(string)$row['status'];if(!in_array($next,$allowed[$old]??[],true))throw new RuntimeException('تغییر وضعیت انتخاب‌شده مجاز نیست.',409);
             if($next==='processing'&&$row['payment_status']!=='paid')throw new RuntimeException('سفارش تا پیش از تأیید پرداخت وارد تولید نمی‌شود.',409);
+            if($next==='cancelled')$this->discounts->releaseRedemptions($id);
             $q=$this->pdo->prepare('UPDATE orders SET status=? WHERE id=?');$q->execute([$next,$id]);
             $q=$this->pdo->prepare('INSERT INTO order_status_history(order_id,old_status,new_status,note,actor_user_id,ip_address) VALUES(?,?,?,?,?,?)');$q->execute([$id,$old,$next,$this->text($note,500),$actorId,$ip]);
             $this->pdo->commit();return $this->getOrder($id)??[];
