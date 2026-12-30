@@ -7,6 +7,7 @@ on:
       - "backend/php/**"
       - "backend/database/**"
       - "js/**"
+      - "package.json"
       - "config.example.php"
       - ".github/workflows/php-backend.yml"
   pull_request:
