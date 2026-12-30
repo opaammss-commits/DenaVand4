@@ -473,10 +473,20 @@ export async function verifyPhoneOtp(mobile, code, { purpose = 'register' } = {}
     };
   }
   const safePurpose = ['reset_password', 'admin_login'].includes(purpose) ? purpose : 'register';
-  return safeApiRequest(AUTH_ENDPOINTS.smsVerifyOtp, {
+  const result = await safeApiRequest(AUTH_ENDPOINTS.smsVerifyOtp, {
     method: 'POST',
     body: JSON.stringify({ mobile: cleanMobile, code: cleanCode, purpose: safePurpose })
   });
+
+  if (safePurpose === 'admin_login' && result.ok && result.data?.authenticated === true && result.data?.user) {
+    inMemorySession = {
+      authenticated: true,
+      user: sanitizePublicUserSummary(result.data.user),
+      verifiedByServer: result.data.verifiedBySms === true
+    };
+    emitAuthChange();
+  }
+  return result;
 }
 
 /**
