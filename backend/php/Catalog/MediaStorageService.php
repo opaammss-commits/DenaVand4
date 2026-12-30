@@ -63,5 +63,14 @@ final class MediaStorageService
                 throw new RuntimeException('ساخت مسیر ذخیره‌سازی تصاویر ممکن نیست.', 503);
             }
         }
+        $guard = rtrim($this->uploadDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.htaccess';
+        if (!is_file($guard)) {
+            $rules = "Options -Indexes\\n<FilesMatch \"\\\\.(php|phtml|phar|php[0-9]*)$\">\\nRequire all denied\\n</FilesMatch>\\n";
+            if (file_put_contents($guard, $rules, LOCK_EX) === false) {
+                throw new RuntimeException('امکان ایمن‌سازی مسیر آپلود تصاویر وجود ندارد.', 503);
+            }
+        }
+        $index = rtrim($this->uploadDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'index.html';
+        if (!is_file($index)) file_put_contents($index, '', LOCK_EX);
     }
 }
