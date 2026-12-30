@@ -53,6 +53,24 @@ function emitAuthChange() {
   }));
 }
 
+/**
+ * Restore an HttpOnly server session after a page reload. No token is read or stored by JS.
+ */
+export async function restoreServerSession() {
+  const result = await safeApiRequest(AUTH_ENDPOINTS.session, { method: 'GET' });
+  if (result.ok && result.data?.authenticated === true && result.data?.user) {
+    inMemorySession = {
+      authenticated: true,
+      user: sanitizePublicUserSummary(result.data.user),
+      verifiedByServer: result.data?.verifiedByServer === true
+    };
+  } else {
+    inMemorySession = { authenticated: false, user: null, verifiedByServer: false };
+  }
+  emitAuthChange();
+  return result;
+}
+
 export function getAuthSession() {
   return {
     authenticated: inMemorySession.authenticated && inMemorySession.verifiedByServer,
