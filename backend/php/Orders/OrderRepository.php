@@ -126,6 +126,22 @@ final class OrderRepository
         }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
 
+    public function verifyManualPayment(string $id,int $actorId,?string $ip,string $reference,string $note=''): array
+    {
+        $reference=$this->text($reference,191,true);if(mb_strlen($reference)<4)throw new InvalidArgumentException('شماره پیگیری پرداخت معتبر نیست.');
+        $this->pdo->beginTransaction();
+        try{
+            $q=$this->pdo->prepare('SELECT status,payment_status,payment_method,total_toman FROM orders WHERE id=? FOR UPDATE');$q->execute([$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$row)throw new RuntimeException('سفارش یافت نشد.',404);
+            if($row['payment_method']!=='card-transfer'||$row['payment_status']!=='pending'||$row['status']!=='pending_payment')throw new RuntimeException('این سفارش در وضعیت قابل تأیید دستی پرداخت نیست.',409);
+            $amount=(int)$row['total_toman'];if($amount<1||$amount>900000000000000)throw new RuntimeException('مبلغ سفارش برای تأیید دستی معتبر نیست.',409);
+            $q=$this->pdo->prepare("UPDATE orders SET payment_status='paid',status='paid',payment_reference_id=?,paid_amount_irr=?,paid_at=UTC_TIMESTAMP() WHERE id=? AND payment_status='pending'");
+            $q->execute([$reference,$amount*10,$id]);if($q->rowCount()!==1)throw new RuntimeException('وضعیت پرداخت هم‌زمان تغییر کرده است.',409);
+            $q=$this->pdo->prepare("INSERT INTO order_status_history(order_id,old_status,new_status,note,actor_user_id,ip_address) VALUES(?,'pending_payment','paid',?,?,?)");
+            $q->execute([$id,$this->text($note,500),$actorId,$ip]);$this->pdo->commit();return $this->getOrder($id)??[];
+        }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+
     public function listCustomers(array $filters=[]): array
     {
         $limit=max(1,min(100,(int)($filters['limit']??50)));$offset=max(0,min(1000000,(int)($filters['offset']??0)));
