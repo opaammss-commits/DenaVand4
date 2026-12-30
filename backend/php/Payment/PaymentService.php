@@ -415,6 +415,21 @@ final class PaymentService
             return ['ok'=>false,'code'=>'PAYMENT_ATTEMPT_EXISTS','orderId'=>$orderId,'transactionId'=>(int)$existing['id'],'message'=>'برای این سفارش قبلاً تلاش پرداخت ثبت شده است؛ از ایجاد پرداخت تکراری خودداری شد. اگر صفحه پرداخت باز نشده، سفارش را از پنل پیگیری کنید.'];
         }
 
+        // A live attempt for this order must be resumed, never duplicated.
+        $activeStmt=$this->pdo->prepare("SELECT * FROM payment_transactions WHERE order_id=? AND status IN ('initiated','redirected','verifying','paid','amount_mismatch') ORDER BY id DESC LIMIT 1");
+        $activeStmt->execute([$orderId]);$active=$activeStmt->fetch(PDO::FETCH_ASSOC);
+        if($active){
+            if((int)$active['gateway_id']!==(int)$gateway['id'])return ['ok'=>false,'code'=>'ACTIVE_PAYMENT_GATEWAY_MISMATCH','message'=>'برای این سفارش یک تلاش پرداخت فعال با درگاه دیگری وجود دارد.'];
+            if($active['status']==='redirected'&&$providerKey==='zibal'&&preg_match('/^[1-9][0-9]{0,19}$/',(string)$active['authority'])){
+                $resumeToken=rtrim(strtr(base64_encode(random_bytes(32)),'+/','-_'),'=');
+                $renew=$this->pdo->prepare('UPDATE payment_transactions SET status_token_hash=?,status_token_expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY) WHERE id=?');
+                $renew->execute([hash('sha256',$resumeToken),(int)$active['id']]);
+                return ['ok'=>true,'orderId'=>$orderId,'transactionId'=>(int)$active['id'],'providerKey'=>$providerKey,'redirectUrl'=>'https://gateway.zibal.ir/start/'.rawurlencode((string)$active['authority']),'statusToken'=>$resumeToken];
+            }
+            $code=$active['status']==='paid'?'ORDER_ALREADY_PAID':'PAYMENT_ATTEMPT_IN_PROGRESS';
+            return ['ok'=>false,'code'=>$code,'transactionId'=>(int)$active['id'],'message'=>$active['status']==='paid'?'این سفارش قبلاً پرداخت شده است.':'برای این سفارش یک تلاش پرداخت فعال یا نیازمند بررسی وجود دارد؛ از ایجاد تراکنش تکراری خودداری شد.'];
+        }
+
         // Insert idempotent initiated transaction row first
         $stmt = $this->pdo->prepare(
             'INSERT INTO payment_transactions
