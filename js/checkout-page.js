@@ -1,8 +1,7 @@
 /**
- * DENAVAND — Checkout Interface Controller (Ready for future Iranian Payment Gateway)
- * Authoritatively recalculates discounts from catalog & campaign rules on every render
- * and re-validates usage caps on submission before persisting order & redemptions.
- * Explicitly does NOT simulate real bank payment success.
+ * DENAVAND — Checkout Interface Controller
+ * Displays local estimates only; all prices, stock, shipping and discounts are recalculated by PHP/MySQL.
+ * No order or payment success is simulated or persisted locally.
  */
 
 import { Store } from './storage.js';
@@ -12,8 +11,7 @@ import { getCartItems, clearCart } from './cart.js';
 import {
   evaluateCartDiscounts,
   normalizeCode,
-  recordDiscountRedemptions,
-  validateSingleCoupon
+  // coupon eligibility is checked by the server at checkout
 } from './discount-engine.js';
 import {
   fetchPaymentVerificationStatus,
@@ -124,6 +122,7 @@ export function initCheckoutPage() {
   let shippingMethod = 'post';
   let couponFeedback = null;
   let orderSubmitted = false;
+  let activeOrderIdempotencyKey = null;
   let customerDraft = {
     name: Store.getAccount()?.name || '',
     phone: toEnglishDigits(Store.getAccount()?.phone || ''),
@@ -436,9 +435,11 @@ export function initCheckoutPage() {
         return;
       }
 
-      let idempotencyKey;
-      try { idempotencyKey = generateIdempotencyKey(); }
-      catch { showToast('مرورگر شما امکان ایجاد شناسه امن سفارش را ندارد؛ از مرورگر به‌روز استفاده کنید.', 'error'); return; }
+      if (!activeOrderIdempotencyKey) {
+        try { activeOrderIdempotencyKey = generateIdempotencyKey(); }
+        catch { showToast('مرورگر شما امکان ایجاد شناسه امن سفارش را ندارد؛ از مرورگر به‌روز استفاده کنید.', 'error'); return; }
+      }
+      const idempotencyKey = activeOrderIdempotencyKey;
       const checkoutPayload = {
         idempotencyKey,
         shippingMethod,
@@ -498,6 +499,7 @@ export function initCheckoutPage() {
         const order = orderRes.order;
         Store.setAppliedCoupons([]);
         clearCart();
+        activeOrderIdempotencyKey = null;
         orderSubmitted = true;
         root.innerHTML = `
           <div class="panel" style="border-color:var(--brand-primary);">
