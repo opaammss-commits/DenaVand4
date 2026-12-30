@@ -401,6 +401,20 @@ final class PaymentService
 
         $callbackUrl = rtrim($this->appBaseUrl, '/') . '/api/payment/callback/' . rawurlencode($providerKey);
 
+        // Idempotent replay: never create a second charge for the same checkout key.
+        $existingStmt=$this->pdo->prepare('SELECT * FROM payment_transactions WHERE idempotency_key=? LIMIT 1');
+        $existingStmt->execute([$idempotencyKey]);$existing=$existingStmt->fetch(PDO::FETCH_ASSOC);
+        if($existing){
+            if((string)$existing['order_id']!==$orderId||(int)$existing['amount_toman']!==$amountToman||(int)$existing['gateway_id']!==(int)$gateway['id'])throw new RuntimeException('کلید تکرارپذیری قبلاً برای سفارش یا مبلغ دیگری استفاده شده است.',409);
+            if($existing['status']==='redirected'&&$providerKey==='zibal'&&preg_match('/^[1-9][0-9]{0,19}$/',(string)$existing['authority'])){
+                $replayToken=rtrim(strtr(base64_encode(random_bytes(32)),'+/','-_'),'=');
+                $renew=$this->pdo->prepare('UPDATE payment_transactions SET status_token_hash=?,status_token_expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY) WHERE id=?');
+                $renew->execute([hash('sha256',$replayToken),(int)$existing['id']]);
+                return ['ok'=>true,'orderId'=>$orderId,'transactionId'=>(int)$existing['id'],'providerKey'=>$providerKey,'redirectUrl'=>'https://gateway.zibal.ir/start/'.rawurlencode((string)$existing['authority']),'statusToken'=>$replayToken];
+            }
+            return ['ok'=>false,'code'=>'PAYMENT_ATTEMPT_EXISTS','orderId'=>$orderId,'transactionId'=>(int)$existing['id'],'message'=>'برای این سفارش قبلاً تلاش پرداخت ثبت شده است؛ از ایجاد پرداخت تکراری خودداری شد. اگر صفحه پرداخت باز نشده، سفارش را از پنل پیگیری کنید.'];
+        }
+
         // Insert idempotent initiated transaction row first
         $stmt = $this->pdo->prepare(
             'INSERT INTO payment_transactions
