@@ -1,4 +1,4 @@
-name: PHP Backend Validation
+name: Backend and Frontend Validation
 
 on:
   push:
@@ -13,6 +13,7 @@ on:
     paths:
       - "backend/php/**"
       - "backend/database/**"
+      - "js/**"
       - "config.example.php"
       - ".github/workflows/php-backend.yml"
 
