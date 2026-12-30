@@ -591,7 +591,7 @@ final class PaymentService
             $verifyRes = $adapter->verifyCallback($tx, $callbackParams, $credentials, (string) $gateway['environment']);
 
             if (empty($verifyRes['verified'])) {
-                $failStatus = in_array(($verifyRes['status'] ?? ''), ['cancelled', 'failed', 'amount_mismatch'], true)
+                $failStatus = in_array(($verifyRes['status'] ?? ''), ['cancelled', 'failed', 'amount_mismatch', 'verifying'], true)
                     ? $verifyRes['status']
                     : 'failed';
                 $failStmt = $this->pdo->prepare(
