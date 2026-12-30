@@ -1,5 +1,9 @@
 Options -Indexes
 RewriteEngine On
+
+# Preserve bearer Authorization headers for PHP-FPM/CGI payment-status polling.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.php [QSA,L]
