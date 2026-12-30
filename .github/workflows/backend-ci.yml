@@ -7,6 +7,19 @@ on:
 jobs:
   php-lint:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: denavand_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - name: Set up PHP
@@ -17,6 +30,9 @@ jobs:
       - name: Lint PHP sources
         run: |
           find api backend/php -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Validate core authentication migration on MariaDB
+        run: |
+          php -r '$pdo=new PDO("mysql:host=127.0.0.1;dbname=denavand_ci;charset=utf8mb4","root","root",[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]); $sql=file_get_contents("backend/database/005_core_auth.sql"); foreach(preg_split("/;\\s*(?:\\r?\\n|$)/",$sql) as $statement){$statement=trim($statement);if($statement!=="")$pdo->exec($statement);} foreach(["users","auth_otps","auth_sessions","auth_rate_limits"] as $table){$q=$pdo->query("SHOW TABLES LIKE ".$pdo->quote($table));if(!$q->fetchColumn())throw new RuntimeException("Missing table: ".$table);} echo "Core auth schema validated.\\n";'
   frontend-build:
     runs-on: ubuntu-latest
     steps:
