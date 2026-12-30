@@ -68,7 +68,7 @@ if(($paid['paymentStatus']??'')!=='paid'||($paid['status']??'')!=='paid'||(int)(
 try{$orders->updateOrderStatus((string)$secondOrder['id'],'cancelled',$ownerId,'127.0.0.1','must not cancel paid order');throw new RuntimeException('Paid order was cancelled without refund handling.');}catch(RuntimeException $e){if((int)$e->getCode()!==409)throw $e;}
 $processing=$orders->updateOrderStatus((string)$secondOrder['id'],'processing',$ownerId,'127.0.0.1','payment verified; production may start');
 if(($processing['status']??'')!=='processing')throw new RuntimeException('Paid order status transition failed.');
-$q=$pdo->query("SELECT inventory_state FROM order_items WHERE order_id='".$pdo->quote((string)$secondOrder['id'])."'");
+$q=$pdo->prepare('SELECT inventory_state FROM order_items WHERE order_id=?');$q->execute([(string)$secondOrder['id']]);if($q->fetchColumn()!=='committed')throw new RuntimeException('Reserved inventory was not committed after payment verification.');
 $third=$payload;$third['idempotencyKey']='integration-test-order-key-0004';$third['customer']['phone']='09123456782';$third['couponCodes']=[];$thirdOrder=$orders->createCheckoutOrder($third,null,'127.0.0.1');
 if((int)$pdo->query("SELECT stock FROM products WHERE id='test-product'")->fetchColumn()!==1)throw new RuntimeException('Third order did not reserve remaining stock.');
 try{$orders->verifyManualPayment((string)$thirdOrder['id'],$ownerId,'127.0.0.1','TEST-REF-1002','duplicate reference test');throw new RuntimeException('Duplicate manual payment reference was accepted.');}catch(RuntimeException $e){if((int)$e->getCode()!==409)throw $e;}
