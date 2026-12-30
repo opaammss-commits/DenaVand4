@@ -28,6 +28,10 @@ return [
         'session_ttl_seconds' => 86400,
         'admin_2fa_ttl_seconds' => 300,
     ],
+    'storage' => [
+        // Absolute writable directory OUTSIDE public_html for private LaserCalc uploads.
+        'lasercalc_dir' => '/home/USERNAME/private/denavand-lasercalc',
+    ],
     'media' => [
         // Absolute path inside the public web root, e.g. /home/account/public_html/uploads/products
         'product_upload_dir' => '/ABSOLUTE/PATH/TO/public_html/uploads/products',
