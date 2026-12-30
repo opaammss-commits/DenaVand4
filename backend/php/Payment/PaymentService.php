@@ -464,6 +464,8 @@ final class PaymentService
             ':authority' => isset($initRes['authority']) ? (string) $initRes['authority'] : null,
             ':code' => (string) ($initRes['gatewayStatusCode'] ?? 'OK'),
         ]);
+        $health = $this->pdo->prepare("UPDATE payment_gateways SET connection_status='connected',last_checked_at=UTC_TIMESTAMP(),last_error_message=NULL WHERE id=?");
+        $health->execute([(int) $gateway['id']]);
 
         return [
             'ok' => true,
