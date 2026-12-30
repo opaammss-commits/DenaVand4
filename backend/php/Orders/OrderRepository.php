@@ -113,7 +113,7 @@ final class OrderRepository
 
     public function updateOrderStatus(string $id,string $next,int $actorId,?string $ip,string $note=''): array
     {
-        $allowed=['pending_payment'=>['cancelled'],'paid'=>['processing','cancelled'],'processing'=>['ready_to_ship','cancelled'],'ready_to_ship'=>['shipped','cancelled'],'shipped'=>['delivered'],'delivered'=>[],'cancelled'=>[],'refunded'=>[]];
+        $allowed=['pending_payment'=>['cancelled'],'paid'=>['processing'],'processing'=>['ready_to_ship'],'ready_to_ship'=>['shipped'],'shipped'=>['delivered'],'delivered'=>[],'cancelled'=>[],'refunded'=>[]];
         $this->pdo->beginTransaction();
         try{
             $q=$this->pdo->prepare('SELECT status,payment_status FROM orders WHERE id=? FOR UPDATE');$q->execute([$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
