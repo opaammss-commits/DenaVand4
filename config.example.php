@@ -33,6 +33,10 @@ return [
         'product_upload_dir' => '/ABSOLUTE/PATH/TO/public_html/uploads/products',
         'product_public_path' => '/uploads/products',
     ],
+    'storage' => [
+        // Must be outside public_html; create this directory and restrict access to the PHP account.
+        'lasercalc_dir' => '/home/USERNAME/private/denavand-lasercalc',
+    ],
     'sms' => [
         'provider' => 'disabled', // Set to generic_json for a provider accepting {to,sender,message} JSON
         'api_url' => '',
