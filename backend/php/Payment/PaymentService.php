@@ -397,21 +397,23 @@ final class PaymentService
         $orderId = (string) $serverOrder['orderId'];
         $idempotencyKey = (string) $serverOrder['idempotencyKey'];
         $providerKey = (string) $gateway['provider_key'];
+        $statusToken = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
 
         $callbackUrl = rtrim($this->appBaseUrl, '/') . '/api/payment/callback/' . rawurlencode($providerKey);
 
         // Insert idempotent initiated transaction row first
         $stmt = $this->pdo->prepare(
             'INSERT INTO payment_transactions
-                (order_id, gateway_id, provider_key, idempotency_key, amount_toman, amount_irr, currency, status)
+                (order_id, gateway_id, provider_key, idempotency_key, status_token_hash, status_token_expires_at, amount_toman, amount_irr, currency, status)
              VALUES
-                (:order_id, :gateway_id, :provider_key, :idempotency_key, :amount_toman, :amount_irr, "IRR", "initiated")'
+                (:order_id, :gateway_id, :provider_key, :idempotency_key, :status_token_hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), :amount_toman, :amount_irr, "IRR", "initiated")'
         );
         $stmt->execute([
             ':order_id' => $orderId,
             ':gateway_id' => (int) $gateway['id'],
             ':provider_key' => $providerKey,
             ':idempotency_key' => $idempotencyKey,
+            ':status_token_hash' => hash('sha256', $statusToken),
             ':amount_toman' => $amountToman,
             ':amount_irr' => $amountIrr,
         ]);
@@ -473,6 +475,7 @@ final class PaymentService
             'transactionId' => $txId,
             'providerKey' => $providerKey,
             'redirectUrl' => $redirectUrl,
+            'statusToken' => $statusToken,
         ];
     }
 
@@ -654,6 +657,16 @@ final class PaymentService
             }
             throw $e;
         }
+    }
+
+    public function getPublicPaymentStatus(string $orderId,int $transactionId,string $statusToken): array
+    {
+        if($transactionId<1||strlen($statusToken)<40||strlen($statusToken)>128)throw new InvalidArgumentException('شناسه استعلام پرداخت معتبر نیست.');
+        $q=$this->pdo->prepare('SELECT t.status,t.reference_id,t.amount_toman,t.verified_at,t.status_token_hash,t.status_token_expires_at,o.payment_status FROM payment_transactions t JOIN orders o ON o.id=t.order_id WHERE t.id=? AND t.order_id=? LIMIT 1');
+        $q->execute([$transactionId,$orderId]);$row=$q->fetch(PDO::FETCH_ASSOC);
+        if(!$row||empty($row['status_token_hash'])||!hash_equals((string)$row['status_token_hash'],hash('sha256',$statusToken))||empty($row['status_token_expires_at'])||strtotime((string)$row['status_token_expires_at'].' UTC')<time())throw new InvalidArgumentException('مجوز استعلام وضعیت پرداخت معتبر نیست.');
+        $paid=$row['status']==='paid'&&$row['payment_status']==='paid';
+        return ['verifiedByServer'=>$paid,'status'=>(string)$row['status'],'orderId'=>$orderId,'referenceId'=>$paid?(string)($row['reference_id']??''):'','amountToman'=>(int)$row['amount_toman'],'paidAt'=>$paid?$row['verified_at']:null];
     }
 
     /**
