@@ -38,10 +38,11 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
           --health-interval=10s
           --health-timeout=5s
-          --health-retries=10
+          --health-start-period=30s
+          --health-retries=20
     env:
       DB_HOST: 127.0.0.1
       DB_NAME: denavand_test
