@@ -30,6 +30,8 @@ import {
   fetchCatalogProducts,
   updateCatalogCategory,
   updateCatalogProduct,
+  updateCatalogProductInventory,
+  updateCatalogProductProduction,
   uploadCatalogImage
 } from './catalog-client.js';
 
@@ -174,6 +176,16 @@ export const Store = {
   },
   updateProduct: async (id, product) => {
     const result = await updateCatalogProduct(id, product);
+    if (result.ok && result.data?.product) catalogCache.products = catalogCache.products.map((item) => item.id === id ? result.data.product : item);
+    return result;
+  },
+  updateProductInventory: async (id, stock) => {
+    const result = await updateCatalogProductInventory(id, stock);
+    if (result.ok && result.data?.product) catalogCache.products = catalogCache.products.map((item) => item.id === id ? result.data.product : item);
+    return result;
+  },
+  updateProductProduction: async (id, values) => {
+    const result = await updateCatalogProductProduction(id, values);
     if (result.ok && result.data?.product) catalogCache.products = catalogCache.products.map((item) => item.id === id ? result.data.product : item);
     return result;
   },
