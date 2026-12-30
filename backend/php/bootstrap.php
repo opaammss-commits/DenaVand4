@@ -61,6 +61,8 @@ $adminChallengeTtl = max(60, (int) $config->get('security.admin_2fa_ttl_seconds'
 $auth = new AuthService($pdo, $sms, $appKey, $sessionTtl, $adminChallengeTtl);
 $authController = new AuthController($auth, $baseUrl, $sessionTtl);
 $authMiddleware = new AuthMiddleware($auth, $baseUrl);
+$customerAccounts = new CustomerAccountRepository($pdo);
+$customerAccountController = new CustomerAccountController($customerAccounts, $authMiddleware);
 $catalogRepository = new CatalogRepository($pdo);
 $catalogController = new CatalogController($catalogRepository, $authMiddleware);
 $mediaStorage = new MediaStorageService((string)$config->get('media.product_upload_dir', ''), (string)$config->get('media.product_public_path', '/uploads/products'));
@@ -94,6 +96,12 @@ $router->add('POST', '/api/admin/catalog/media', static fn () => $mediaControlle
 $router->add('GET', '/api/checkout/settings', static fn () => $orderController->publicCheckoutSettings());
 $router->add('POST', '/api/checkout/orders', static fn () => $orderController->checkout());
 $router->add('GET', '/api/account/orders', static fn () => $orderController->customerOrders());
+$router->add('GET', '/api/account/profile', static fn () => $customerAccountController->profile());
+$router->add('PUT', '/api/account/profile', static fn () => $customerAccountController->updateProfile());
+$router->add('GET', '/api/account/addresses', static fn () => $customerAccountController->addresses());
+$router->add('POST', '/api/account/addresses', static fn () => $customerAccountController->createAddress());
+$router->add('PUT', '/api/account/addresses/{id}', static fn (array $p) => $customerAccountController->updateAddress($p['id']));
+$router->add('DELETE', '/api/account/addresses/{id}', static fn (array $p) => $customerAccountController->deleteAddress($p['id']));
 $router->add('GET', '/api/admin/orders', static fn () => $orderController->adminOrders());
 $router->add('GET', '/api/admin/orders/{id}', static fn (array $p) => $orderController->adminOrder($p['id']));
 $router->add('PATCH', '/api/admin/orders/{id}/status', static fn (array $p) => $orderController->adminUpdateStatus($p['id']));
@@ -108,4 +116,4 @@ $router->add('DELETE', '/api/admin/discount-campaigns/{id}', static fn (array $p
 $router->add('GET', '/api/admin/discount-settings', static fn () => $orderController->adminDiscountSettings());
 $router->add('PUT', '/api/admin/discount-settings', static fn () => $orderController->adminSaveDiscountSettings());
 
-return ['config' => $config, 'pdo' => $pdo, 'router' => $router, 'auth' => $auth, 'authMiddleware' => $authMiddleware, 'catalog' => $catalogRepository, 'orders' => $orderRepository, 'discounts' => $discountService];
+return ['config' => $config, 'pdo' => $pdo, 'router' => $router, 'auth' => $auth, 'authMiddleware' => $authMiddleware, 'catalog' => $catalogRepository, 'orders' => $orderRepository, 'discounts' => $discountService, 'customerAccounts' => $customerAccounts];
