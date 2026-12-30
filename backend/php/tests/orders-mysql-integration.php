@@ -52,8 +52,8 @@ $q=$pdo->query("SELECT used_count FROM discount_coupons WHERE code='TEST-1000'")
 if((int)$q->fetchColumn()!==1)throw new RuntimeException('Coupon redemption count is incorrect.');
 $paid=$orders->verifyManualPayment((string)$order['id'],$ownerId,'127.0.0.1','TEST-REF-1001','manual payment integration test');
 if(($paid['paymentStatus']??'')!=='paid'||($paid['status']??'')!=='paid'||(int)($paid['paid_amount_irr']??0)!==1990100)throw new RuntimeException('Manual payment verification failed.');
-$cancelled=$orders->updateOrderStatus((string)$order['id'],'cancelled',$ownerId,'127.0.0.1','integration test');
-if(($cancelled['status']??'')!=='cancelled')throw new RuntimeException('Order status transition failed.');
+$processing=$orders->updateOrderStatus((string)$order['id'],'processing',$ownerId,'127.0.0.1','payment verified; production may start');
+if(($processing['status']??'')!=='processing')throw new RuntimeException('Paid order status transition failed.');
 $customers=$orders->listCustomers();
 if(count($customers['items']??[])!==1)throw new RuntimeException('Customer record was not persisted.');
 echo "Order, idempotency, discount cap, status transition and customer persistence tests passed.
