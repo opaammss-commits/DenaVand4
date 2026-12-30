@@ -45,10 +45,10 @@ async function api(path, body) {
 }
 
 async function enterAdmin() {
-  const response = await fetch('/api/auth/me', { credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+  const response = await fetch('/api/admin/me', { credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
   const data = await response.json().catch(() => ({}));
   const role = data?.user?.role;
-  if (!response.ok || data.authenticated !== true || !['owner', 'customer_support', 'order_manager'].includes(role)) {
+  if (!response.ok || !['owner', 'customer_support', 'order_manager'].includes(role)) {
     renderForm('login', data.authenticated ? 'این حساب دسترسی مدیریت ندارد.' : '');
     return;
   }
