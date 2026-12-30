@@ -216,7 +216,7 @@ final class CatalogRepository
         $sizePrices = $input['sizePrices'] ?? [];
         if (!is_array($sizePrices) || count($sizePrices) > 20) throw new InvalidArgumentException('قیمت سایزها معتبر نیست.');
         foreach ($sizePrices as $k => $v) {
-            if (!is_string($k) || strlen($k) > 120 || !is_numeric($v) || (int)$v < 1) throw new InvalidArgumentException('قیمت سایزها معتبر نیست.');
+            if (!is_string($k) || strlen($k) > 120 || !is_numeric($v) || (int)$v < 1 || (float)$v !== (float)(int)$v) throw new InvalidArgumentException('قیمت سایزها معتبر نیست.');
             $sizePrices[$k] = (int)$v;
         }
         $collections = array_map(fn($v) => $this->text($v, 40, true), $this->arrayValue($input['collections'] ?? [], 20));
@@ -369,13 +369,13 @@ final class CatalogRepository
 
     private function positiveInt(mixed $value, string $label): int
     {
-        if (!is_numeric($value) || (int)$value < 1 || (float)$value > 9000000000000) throw new InvalidArgumentException($label . ' معتبر نیست.');
+        if (!is_numeric($value) || (float)$value !== (float)(int)$value || (int)$value < 1 || (float)$value > 9000000000000) throw new InvalidArgumentException($label . ' معتبر نیست.');
         return (int)$value;
     }
 
     private function nonNegativeInt(mixed $value, string $label): int
     {
-        if (!is_numeric($value) || (int)$value < 0 || (float)$value > 2000000000) throw new InvalidArgumentException($label . ' معتبر نیست.');
+        if (!is_numeric($value) || (float)$value !== (float)(int)$value || (int)$value < 0 || (float)$value > 2000000000) throw new InvalidArgumentException($label . ' معتبر نیست.');
         return (int)$value;
     }
 
