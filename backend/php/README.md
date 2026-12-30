@@ -79,3 +79,5 @@ Sessions use opaque random tokens stored only as SHA-256 hashes in MySQL and an 
 GitHub Actions runs PHP 8.2 syntax checks and the Vite production build for feature branches and pull requests. Passing CI confirms syntax/build only; it does not replace database, SMS delivery, payment, or target-host integration tests.
 
 The frontend CI install uses npm's legacy peer resolution only to accommodate the repository's pre-existing optional Vite/esbuild peer range mismatch; this does not change or suppress runtime build errors.
+
+CI also applies the core authentication migration to a temporary MariaDB 10.11 service and checks that all four identity/session tables are created.
