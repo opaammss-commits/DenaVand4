@@ -100,15 +100,15 @@ final class ZibalAdapter extends AbstractStubAdapter
             'merchant'=>trim((string)$credentials['merchant_id']),
             'trackId'=>(int)$trackId,
         ]);
-        if(!$response['ok'])return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>$response['code'],'errorMessage'=>$response['message']];
+        if(!$response['ok'])return ['verified'=>false,'status'=>'verifying','gatewayStatusCode'=>$response['code'],'errorMessage'=>'نتیجه تراکنش از زیبال هنوز قطعی نیست؛ برای جلوگیری از پرداخت تکراری، سفارش در وضعیت بررسی باقی ماند.'];
         $data=$response['data'];$result=(int)($data['result']??0);
         if($result===201){
             // Zibal omits amount/reference on an already-verified response; reconcile via its inquiry endpoint.
             $inquiry=$this->postJson(self::API_BASE.'/inquiry',['merchant'=>trim((string)$credentials['merchant_id']),'trackId'=>(int)$trackId]);
-            if(!$inquiry['ok'])return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INQUIRY_'.$inquiry['code'],'errorMessage'=>'تراکنش قبلاً تأیید شده؛ استعلام تکمیلی زیبال ناموفق بود.'];
+            if(!$inquiry['ok'])return ['verified'=>false,'status'=>'verifying','gatewayStatusCode'=>'INQUIRY_'.$inquiry['code'],'errorMessage'=>'تراکنش قبلاً تأیید شده؛ استعلام تکمیلی زیبال ناموفق بود و نیازمند بررسی مجدد است.'];
             $data=$inquiry['data'];
-            if((int)($data['result']??0)!==100)return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INQUIRY_'.(string)($data['result']??0),'errorMessage'=>'استعلام تراکنش قبلاً تأییدشده ناموفق بود.'];
-            if((int)($data['status']??0)!==1)return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INQUIRY_NOT_PAID','errorMessage'=>'استعلام زیبال وضعیت پرداخت تأییدشده را نشان نمی‌دهد.'];
+            if((int)($data['result']??0)!==100)return ['verified'=>false,'status'=>'verifying','gatewayStatusCode'=>'INQUIRY_'.(string)($data['result']??0),'errorMessage'=>'استعلام تراکنش قبلاً تأییدشده ناموفق بود و نیازمند بررسی مجدد است.'];
+            if((int)($data['status']??0)!==1){$inquiryStatus=(int)($data['status']??0);$pending=in_array($inquiryStatus,[-1,2],true);return ['verified'=>false,'status'=>$pending?'verifying':'failed','gatewayStatusCode'=>'INQUIRY_STATUS_'.$inquiryStatus,'errorMessage'=>$pending?'وضعیت تراکنش در زیبال هنوز نهایی نشده است.':'استعلام زیبال پرداخت تأییدشده را نشان نمی‌دهد.'];}
             $inquiryOrder=trim((string)($data['orderId']??''));if($inquiryOrder!==''&&!hash_equals((string)($transaction['order_id']??''),$inquiryOrder))return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'INQUIRY_ORDER_MISMATCH','errorMessage'=>'شناسه سفارش در استعلام زیبال مطابقت ندارد.'];
         }elseif($result!==100){
             return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>(string)$result,'errorMessage'=>$this->safeMessage($data['message']??'تأیید پرداخت توسط زیبال انجام نشد.'),'sanitizedMeta'=>['result'=>$result]];
