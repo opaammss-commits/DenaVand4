@@ -4,6 +4,7 @@
  */
 
 import { guardAdminAccess } from './admin-auth.js';
+import { fetchAdminOrders, fetchAdminCustomers, updateAdminOrderStatus, verifyAdminManualPayment } from './orders-client.js';
 import { getAuthSession } from './auth-client.js';
 import { Store } from './storage.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
@@ -1372,66 +1373,95 @@ function renderCategoriesSection(el) {
   );
 }
 
-function renderOrdersSection(el) {
-  const orders = Store.getOrders();
-  const statuses = [
-    { label: 'در حال آماده‌سازی', key: 'warning' },
-    { label: 'ارسال شده', key: 'info' },
-    { label: 'تحویل شده', key: 'success' },
-    { label: 'لغو شده', key: 'error' }
-  ];
-
+async function renderOrdersSection(el) {
+  el.innerHTML = '<div class="panel text-muted">در حال دریافت سفارش‌ها از پایگاه‌داده...</div>';
+  const result = await fetchAdminOrders({ limit: 100 });
+  if (!result.ok) {
+    el.innerHTML = `<div class="notice-bar notice-bar--error" role="alert">${escapeHTML(result.message || 'دریافت سفارش‌ها ناموفق بود.')} هیچ سفارش نمونه‌ای به‌جای داده واقعی نمایش داده نمی‌شود.</div>`;
+    return;
+  }
+  const role = getAuthSession().user?.role || '';
+  const canUpdate = role === 'owner' || role === 'order_manager';
+  const canVerifyPayment = role === 'owner';
+  const labels = {
+    pending_payment: 'در انتظار پرداخت',
+    paid: 'پرداخت‌شده',
+    processing: 'در حال تولید',
+    ready_to_ship: 'آماده ارسال',
+    shipped: 'ارسال‌شده',
+    delivered: 'تحویل‌شده',
+    cancelled: 'لغوشده',
+    refunded: 'مستردشده'
+  };
+  const transitions = {
+    pending_payment: ['cancelled'],
+    paid: ['processing'],
+    processing: ['ready_to_ship'],
+    ready_to_ship: ['shipped'],
+    shipped: ['delivered']
+  };
   el.innerHTML = `
-    <div class="table-wrap">
-      <table class="admin-table">
-        <thead><tr><th>شماره</th><th>مشتری</th><th>موبایل</th><th>شهر</th><th>مبلغ</th><th>تغییر وضعیت</th></tr></thead>
-        <tbody>
-          ${orders.map((o) => `
-            <tr>
-              <td class="mono">${escapeHTML(o.id)}</td>
-              <td>${escapeHTML(o.customer)}</td>
-              <td class="tabular">${escapeHTML(o.phone)}</td>
-              <td>${escapeHTML(o.city)}</td>
-              <td class="tabular">${formatToman(o.total)}</td>
-              <td>
-                <select class="select" data-order-status="${escapeHTML(o.id)}" style="width:auto;padding:0.3rem 0.6rem;font-size:0.78rem;">
-                  ${statuses.map((s) => `<option value="${s.label}|${s.key}" ${o.status === s.label ? 'selected' : ''}>${s.label}</option>`).join('')}
-                </select>
-              </td>
-            </tr>`).join('')}
-        </tbody>
-      </table>
-    </div>`;
-
-  el.querySelectorAll('[data-order-status]').forEach((sel) =>
-    sel.addEventListener('change', (e) => {
-      const [status, statusKey] = e.target.value.split('|');
-      const next = Store.getOrders().map((o) => (o.id === sel.dataset.orderStatus ? { ...o, status, statusKey } : o));
-      Store.setOrders(next);
-      showToast('وضعیت سفارش نمونه به‌روزرسانی شد.', 'success');
-    })
-  );
+    <div class="notice-bar" style="margin-bottom:1rem;">${toPersianDigits(result.total)} سفارش ثبت‌شده در پایگاه‌داده</div>
+    <div class="table-wrap"><table class="admin-table">
+      <thead><tr><th>شماره سفارش</th><th>مشتری</th><th>موبایل</th><th>شهر</th><th>مبلغ</th><th>پرداخت</th><th>وضعیت / عملیات</th></tr></thead>
+      <tbody>${result.items.map((o) => {
+        const options = [o.status, ...(transitions[o.status] || [])].filter((v, i, a) => a.indexOf(v) === i);
+        const updateControl = canUpdate && options.length > 1
+          ? `<select class="select" data-order-status="${escapeHTML(o.id)}" style="min-width:145px;">${options.map((s) => `<option value="${s}" ${s === o.status ? 'selected' : ''}>${labels[s] || s}</option>`).join('')}</select>`
+          : `<span>${escapeHTML(labels[o.status] || o.status)}</span>`;
+        const verifyControl = canVerifyPayment && o.paymentStatus === 'pending' && o.status === 'pending_payment'
+          ? `<div style="display:flex;gap:.35rem;margin-top:.4rem;"><input class="input mono" data-payment-ref="${escapeHTML(o.id)}" placeholder="شماره پیگیری" style="width:130px;" maxlength="191"/><button type="button" class="btn btn-secondary btn-sm" data-payment-verify="${escapeHTML(o.id)}">تأیید پرداخت</button></div>`
+          : '';
+        return `<tr>
+          <td class="mono">${escapeHTML(o.id)}</td><td>${escapeHTML(o.customer)}</td>
+          <td class="tabular">${escapeHTML(o.phone)}</td><td>${escapeHTML(o.city)}</td>
+          <td class="tabular">${formatToman(o.total)}</td>
+          <td>${o.paymentStatus === 'paid' ? 'تأییدشده' : 'در انتظار'}</td>
+          <td>${updateControl}${verifyControl}</td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table></div>`;
+  el.querySelectorAll('[data-order-status]').forEach((select) => select.addEventListener('change', async () => {
+    const next = select.value;
+    if (!next) return;
+    select.disabled = true;
+    const saved = await updateAdminOrderStatus(select.dataset.orderStatus, next);
+    if (!saved.ok) { showToast(saved.message || 'تغییر وضعیت سفارش ناموفق بود.', 'error'); select.disabled = false; return; }
+    showToast('وضعیت سفارش در پایگاه‌داده به‌روزرسانی شد.', 'success');
+    renderOrdersSection(el);
+  }));
+  el.querySelectorAll('[data-payment-verify]').forEach((button) => button.addEventListener('click', async () => {
+    const id = button.dataset.paymentVerify;
+    const reference = el.querySelector(`[data-payment-ref="${CSS.escape(id)}"]`)?.value.trim() || '';
+    if (reference.length < 4) { showToast('شماره پیگیری معتبر وارد کنید.', 'error'); return; }
+    button.disabled = true;
+    const saved = await verifyAdminManualPayment(id, reference);
+    if (!saved.ok) { showToast(saved.message || 'تأیید پرداخت ناموفق بود.', 'error'); button.disabled = false; return; }
+    showToast('پرداخت دستی ثبت و سفارش تأیید شد.', 'success');
+    renderOrdersSection(el);
+  }));
 }
 
-function renderCustomersSection(el) {
+async function renderCustomersSection(el) {
+  el.innerHTML = '<div class="panel text-muted">در حال دریافت مشتریان از پایگاه‌داده...</div>';
+  const result = await fetchAdminCustomers({ limit: 100 });
+  if (!result.ok) {
+    el.innerHTML = `<div class="notice-bar notice-bar--error" role="alert">${escapeHTML(result.message || 'دریافت مشتریان ناموفق بود.')} داده نمونه نمایش داده نمی‌شود.</div>`;
+    return;
+  }
   el.innerHTML = `
-    <div class="notice-bar" style="margin-bottom:1rem;">داده‌های مشتریان در این بخش کاملاً نمایشی است.</div>
-    <div class="table-wrap">
-      <table class="admin-table">
-        <thead><tr><th>نام</th><th>ایمیل</th><th>شهر</th><th>سفارش‌ها</th><th>جمع خرید</th><th>عضویت</th></tr></thead>
-        <tbody>
-          ${DEMO_CUSTOMERS.map((c) => `
-            <tr>
-              <td><strong>${escapeHTML(c.name)}</strong></td>
-              <td class="mono">${escapeHTML(c.email)}</td>
-              <td>${escapeHTML(c.city)}</td>
-              <td class="tabular">${toPersianDigits(c.orders)}</td>
-              <td class="tabular">${formatToman(c.spent)}</td>
-              <td class="tabular">${escapeHTML(c.joined)}</td>
-            </tr>`).join('')}
-        </tbody>
-      </table>
-    </div>`;
+    <div class="notice-bar" style="margin-bottom:1rem;">${toPersianDigits(result.items.length)} مشتری ذخیره‌شده در پایگاه‌داده</div>
+    <div class="table-wrap"><table class="admin-table">
+      <thead><tr><th>نام</th><th>موبایل</th><th>ایمیل</th><th>شهر</th><th>تعداد سفارش</th><th>جمع خرید تأییدشده</th><th>عضویت</th></tr></thead>
+      <tbody>${result.items.map((customer) => `
+        <tr><td><strong>${escapeHTML(customer.name || '—')}</strong></td>
+        <td class="mono">${escapeHTML(customer.mobile || '—')}</td>
+        <td class="mono">${escapeHTML(customer.email || '—')}</td>
+        <td>${escapeHTML(customer.city || '—')}</td>
+        <td class="tabular">${toPersianDigits(customer.orders || 0)}</td>
+        <td class="tabular">${formatToman(customer.spent || 0)}</td>
+        <td class="tabular">${escapeHTML(customer.joined || '—')}</td></tr>`).join('')}</tbody>
+    </table></div>`;
 }
 
 function renderInventorySection(el) {
