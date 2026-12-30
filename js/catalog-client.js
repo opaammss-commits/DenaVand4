@@ -57,11 +57,12 @@ async function request(url, options = {}) {
 
 function queryString(filters = {}) {
   const params = new URLSearchParams();
-  for (const key of ['category', 'q', 'sort', 'limit', 'offset']) {
+  for (const key of ['category', 'q', 'material', 'productType', 'collection', 'maxPrice', 'sort', 'limit', 'offset']) {
     if (filters[key] !== undefined && filters[key] !== null && filters[key] !== '') params.set(key, String(filters[key]));
   }
   if (filters.featured) params.set('featured', '1');
   if (filters.customizable) params.set('customizable', '1');
+  if (filters.available) params.set('available', '1');
   const value = params.toString();
   return value ? `?${value}` : '';
 }
