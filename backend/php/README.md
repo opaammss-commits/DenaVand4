@@ -80,6 +80,8 @@ Protected admin endpoints:
 - `POST /api/admin/catalog/products`
 - `PUT /api/admin/catalog/products/{id}`
 - `DELETE /api/admin/catalog/products/{id}` — soft delete.
+- `PATCH /api/admin/catalog/products/{id}/inventory` — order manager or owner.
+- `PATCH /api/admin/catalog/products/{id}/production` — order manager or owner.
 - `POST /api/admin/catalog/categories`
 - `PUT /api/admin/catalog/categories/{id}`
 - `DELETE /api/admin/catalog/categories/{id}`
