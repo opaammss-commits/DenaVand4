@@ -135,11 +135,13 @@ export const CONNECTION_STATUS_META = {
  * Generates a fresh idempotency key for checkout payment initiation.
  */
 export function generateIdempotencyKey() {
-  if (globalThis.crypto?.randomUUID) {
-    return `dnv-${globalThis.crypto.randomUUID()}`;
+  if (globalThis.crypto?.randomUUID) return `dnv-${globalThis.crypto.randomUUID()}`;
+  if (globalThis.crypto?.getRandomValues) {
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    return `dnv-${Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('')}`;
   }
-  const rand = Math.random().toString(36).slice(2, 12);
-  return `dnv-${Date.now().toString(36)}-${rand}`;
+  throw new Error('مرورگر منبع تصادفی امن برای ایجاد شناسه سفارش ندارد.');
 }
 
 /**
