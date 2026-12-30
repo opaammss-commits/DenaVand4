@@ -313,9 +313,12 @@ export async function fetchPublicPaymentMethods() {
  * Server MUST recompute prices, discounts, and shipping strictly from the database.
  */
 export async function initiateCheckoutPayment(payload) {
+  let paymentIdempotencyKey = payload.paymentIdempotencyKey || '';
+  try { if (!paymentIdempotencyKey) paymentIdempotencyKey = generateIdempotencyKey(); }
+  catch { return { ok: false, message: 'مرورگر امکان ایجاد شناسه امن تراکنش را ندارد؛ پرداخت آغاز نشد.' }; }
   const res = await safePaymentApi(PAYMENT_ENDPOINTS.checkoutInitiate, {
     method: 'POST',
-    body: JSON.stringify(payload)
+    body: JSON.stringify({ ...payload, paymentIdempotencyKey })
   });
   if (!res.ok) {
     if (res.backendUnavailable) {
