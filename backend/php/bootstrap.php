@@ -51,7 +51,7 @@ if ($smsEnabled && $smsProviderKey === 'generic_json') {
 $sessionTtl = max(900, (int) $config->get('security.session_ttl_seconds', 86400));
 $adminChallengeTtl = max(60, (int) $config->get('security.admin_2fa_ttl_seconds', 300));
 $auth = new AuthService($pdo, $sms, $appKey, $sessionTtl, $adminChallengeTtl);
-$authController = new AuthController($auth, $baseUrl, $sessionTtl);
+$authController = new AuthController($auth, $baseUrl, $sessionTtl);\n$authMiddleware = new AuthMiddleware($auth, $baseUrl);
 
 $router->add('POST', '/api/auth/register', static fn () => $authController->register());
 $router->add('POST', '/api/auth/login', static fn () => $authController->login());
@@ -61,4 +61,4 @@ $router->add('POST', '/api/auth/password/reset', static fn () => $authController
 $router->add('POST', '/api/auth/phone/request-otp', static fn () => $authController->requestOtp());
 $router->add('POST', '/api/auth/phone/verify-otp', static fn () => $authController->verifyOtp());
 
-return ['config' => $config, 'pdo' => $pdo, 'router' => $router, 'auth' => $auth];
+return ['config' => $config, 'pdo' => $pdo, 'router' => $router, 'auth' => $auth, 'authMiddleware' => $authMiddleware];
