@@ -253,20 +253,33 @@ final class AuthService
 
     private function enforceRateLimit(string $mobile, string $purpose, ?string $ip): void
     {
-        $bucket = hash_hmac('sha256', $purpose . '|' . $mobile . '|' . ($ip ?? ''), $this->appKey);
+        $inputs = [$purpose . '|mobile|' . $mobile];
+        if ($ip !== null && $ip !== '') {
+            $inputs[] = $purpose . '|ip|' . $ip;
+            $inputs[] = $purpose . '|pair|' . $mobile . '|' . $ip;
+        }
+        $buckets = array_values(array_unique(array_map(
+            fn (string $value): string => hash_hmac('sha256', $value, $this->appKey),
+            $inputs
+        )));
+        $action = 'auth:' . $purpose;
         $this->pdo->beginTransaction();
         try {
-            $stmt = $this->pdo->prepare(
+            $upsert = $this->pdo->prepare(
                 'INSERT INTO auth_rate_limits (bucket_hash,action_key,window_started_at,hit_count)
                  VALUES (?, ?, UTC_TIMESTAMP(), 1)
                  ON DUPLICATE KEY UPDATE
                    hit_count=IF(window_started_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE),1,hit_count+1),
                    window_started_at=IF(window_started_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE),UTC_TIMESTAMP(),window_started_at)'
             );
-            $stmt->execute([$bucket, 'otp:' . $purpose]);
-            $stmt = $this->pdo->prepare('SELECT hit_count FROM auth_rate_limits WHERE bucket_hash=? AND action_key=?');
-            $stmt->execute([$bucket, 'otp:' . $purpose]);
-            if ((int) $stmt->fetchColumn() > 5) throw new RuntimeException('تعداد درخواست پیامک بیش از حد مجاز است.', 429);
+            $lookup = $this->pdo->prepare('SELECT hit_count FROM auth_rate_limits WHERE bucket_hash=? AND action_key=?');
+            foreach ($buckets as $bucket) {
+                $upsert->execute([$bucket, $action]);
+                $lookup->execute([$bucket, $action]);
+                if ((int) $lookup->fetchColumn() > 5) {
+                    throw new RuntimeException('تعداد درخواست‌های احراز هویت بیش از حد مجاز است.', 429);
+                }
+            }
             $this->pdo->commit();
         } catch (Throwable $e) {
             if ($this->pdo->inTransaction()) $this->pdo->rollBack();
