@@ -200,6 +200,14 @@ final class PaymentController
         }
     }
 
+    public function paymentStatus(): void
+    {
+        $orderId=trim((string)($_GET['orderId']??''));$txId=(int)($_GET['tx']??0);$token=(string)($_GET['statusToken']??'');
+        try{$result=$this->service->getPublicPaymentStatus($orderId,$txId,$token);$this->sendJson(200,['ok'=>true]+$result);}
+        catch(InvalidArgumentException){$this->sendJson(401,['ok'=>false,'verifiedByServer'=>false,'status'=>'unverified','message'=>'مجوز استعلام وضعیت پرداخت معتبر نیست.']);}
+        catch(Throwable){$this->sendJson(500,['ok'=>false,'verifiedByServer'=>false,'status'=>'unverified','message'=>'استعلام وضعیت پرداخت موقتاً ناموفق است.']);}
+    }
+
     private function redirectToResult(string $status, string $orderId, int $txId): void
     {
         $query = http_build_query([
