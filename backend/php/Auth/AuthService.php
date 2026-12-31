@@ -174,7 +174,7 @@ final class AuthService
         $stmt->execute([$userId, $mobile, $purpose, $hash, $expiresAt, $ip]);
         $message = 'کد تأیید دِناوند: ' . $code . ' — اعتبار: ۵ دقیقه';
         try {
-            $this->sms->send($mobile, $message);
+            $this->sms->send($mobile, $message, ['code' => $code]);
         } catch (Throwable $e) {
             $id = (int) $this->pdo->lastInsertId();
             $del = $this->pdo->prepare('DELETE FROM auth_otp_challenges WHERE id = ? AND consumed_at IS NULL');
