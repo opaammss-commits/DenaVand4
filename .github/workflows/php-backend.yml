@@ -157,6 +157,35 @@ jobs:
         run: php -l release/stage/public_html/api/index.php
       - name: Validate combined fresh-install database
         run: mysql -h 127.0.0.1 -uroot -proot denavand_release_test < release/database.sql
+      - name: Smoke-test packaged PHP API front controller against MySQL
+        env:
+          DENAVAND_CONFIG_FILE: /tmp/denavand-ci-config.php
+        run: |
+          cat > /tmp/denavand-ci-config.php <<'PHP'
+          <?php
+          return [
+            'app' => ['environment' => 'test', 'base_url' => 'https://example.test', 'timezone' => 'UTC'],
+            'database' => ['host' => '127.0.0.1', 'name' => 'denavand_release_test', 'user' => 'root', 'password' => 'root', 'charset' => 'utf8mb4'],
+            'security' => [
+              'app_key' => base64_encode(random_bytes(32)),
+              'payment_encryption_key' => base64_encode(random_bytes(32)),
+              'lasercalc_token_pepper' => base64_encode(random_bytes(32)),
+              'session_ttl_seconds' => 3600,
+              'admin_2fa_ttl_seconds' => 300,
+            ],
+            'storage' => ['lasercalc_dir' => sys_get_temp_dir() . '/denavand-lc-ci'],
+            'media' => ['product_upload_dir' => sys_get_temp_dir() . '/denavand-media-ci', 'product_public_path' => '/uploads/products'],
+            'sms' => ['provider' => 'disabled', 'enabled' => false, 'api_url' => '', 'api_key' => '', 'sender' => ''],
+          ];
+          PHP
+          php -S 127.0.0.1:18765 -t release/stage/public_html release/stage/public_html/api/index.php >/tmp/denavand-api.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:18765/api/health >/tmp/denavand-health.json; then break; fi
+            sleep 1
+          done
+          php -r '$r=json_decode(file_get_contents("/tmp/denavand-health.json"),true); if (!is_array($r) || ($r["ok"]??false)!==true || ($r["database"]??"")!=="connected") { fwrite(STDERR, file_get_contents("/tmp/denavand-api.log")); exit(1); }'
       - name: Upload final hosting deliverables
         uses: actions/upload-artifact@v4
         with:
