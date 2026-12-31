@@ -1845,7 +1845,7 @@ function renderHeroActionsSection(el) {
       showToast('دکمه‌های پیش‌فرض بارگذاری شدند. برای نهایی‌سازی ذخیره کنید.', 'info');
     });
 
-    el.querySelector('#ha-save-btn')?.addEventListener('click', () => {
+    el.querySelector('#ha-save-btn')?.addEventListener('click', async () => {
       const invalidLabels = draft.some((a) => !String(a.label || '').trim());
       if (invalidLabels) {
         showToast('لطفاً متن همه دکمه‌ها را تکمیل کنید یا دکمه‌های خالی را حذف نمایید.', 'error');
@@ -1872,11 +1872,15 @@ function renderHeroActionsSection(el) {
 
       const next = Store.getHomepageConfig();
       next.hero.actions = cleaned;
-      Store.setHomepageConfig(next);
+      const result = await Store.setHomepageConfig(next);
+      if (!result.ok) {
+        showToast(result.message || 'ذخیره دکمه‌های صفحه اصلی ناموفق بود.', 'error');
+        return;
+      }
       draft = structuredClone(cleaned);
       isDirty = false;
       renderFull();
-      showToast('دکمه‌های صفحه اصلی ذخیره شد و روی سایت اعمال گردید.', 'success');
+      showToast('دکمه‌های صفحه اصلی در پایگاه‌داده ذخیره و منتشر شد.', 'success');
     });
   };
 
