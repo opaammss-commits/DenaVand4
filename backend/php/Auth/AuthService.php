@@ -140,7 +140,10 @@ final class AuthService
         if ($purpose === 'admin_login' && !$this->userExists($mobile)) {
             throw new RuntimeException('درخواست ورود مدیر معتبر نیست.', 401);
         }
+        $rateLimitChecked = false;
         if ($purpose === 'customer_login') {
+            $this->enforceRateLimit($mobile, $purpose, $ip);
+            $rateLimitChecked = true;
             $stmt = $this->pdo->prepare("SELECT id,role,is_active FROM users WHERE mobile=? LIMIT 1");
             $stmt->execute([$mobile]);
             $u = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -159,7 +162,7 @@ final class AuthService
             }
             $userId = (int) $u['id'];
         }
-        $this->enforceRateLimit($mobile, $purpose, $ip);
+        if (!$rateLimitChecked) $this->enforceRateLimit($mobile, $purpose, $ip);
         $code = (string) random_int(100000, 999999);
         $hash = hash_hmac('sha256', $code, $this->appKey);
         $ttl = $purpose === 'admin_login' ? max(60, $this->adminChallengeTtl) : 300;
