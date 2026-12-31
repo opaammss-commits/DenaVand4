@@ -51,6 +51,7 @@ export function initAccountPage() {
               <input id="account-mobile" class="input mono" type="tel" inputmode="numeric" autocomplete="tel" placeholder="09123456789" value="${escapeHTML(pendingMobile)}" required />
             </div>
             ${mode === 'register' ? `
+              <div class="field"><label for="account-display-name">نام و نام خانوادگی</label><input id="account-display-name" class="input" type="text" maxlength="120" autocomplete="name" required /></div>
               <div class="field"><label for="account-password">رمز عبور (حداقل ۸ نویسه، حروف و عدد)</label><input id="account-password" class="input" type="password" autocomplete="new-password" minlength="8" required /></div>
               <div class="field"><label for="account-password-confirm">تکرار رمز عبور</label><input id="account-password-confirm" class="input" type="password" autocomplete="new-password" minlength="8" required /></div>
             ` : ''}
@@ -122,7 +123,14 @@ export function initAccountPage() {
           if (submit) { submit.disabled = false; submit.textContent = 'تأیید و ادامه'; }
           return;
         }
-        result = await registerWithMobilePassword({ mobile, password, otpCode });
+        const displayName = root.querySelector('#account-display-name')?.value.trim() || '';
+        if (displayName.length < 3) {
+          busy = false;
+          setStatus('نام و نام خانوادگی را وارد کنید.', true);
+          if (submit) { submit.disabled = false; submit.textContent = 'تأیید و ادامه'; }
+          return;
+        }
+        result = await registerWithMobilePassword({ mobile, password, otpCode, displayName });
       } else {
         const password = root.querySelector('#account-new-password')?.value || '';
         const confirm = root.querySelector('#account-new-password-confirm')?.value || '';
