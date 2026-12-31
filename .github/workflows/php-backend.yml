@@ -8,6 +8,8 @@ on:
       - "backend/database/**"
       - "config.example.php"
       - "js/owner-bootstrap.js"
+      - "js/account-page.js"
+      - "js/auth-client.js"
       - ".github/workflows/php-backend.yml"
   pull_request:
     paths:
@@ -69,9 +71,12 @@ jobs:
           node --check js/admin-auth.js
           node --check js/admin.js
           node --check js/owner-bootstrap.js
+          node --check js/account-page.js
       - name: Run pure authentication validation tests
         run: php backend/php/tests/auth-validation.php
       - name: Apply core identity schema
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/000_core_identity.sql
+      - name: Apply customer SMS login migration
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/005_customer_sms_login.sql
       - name: Run MySQL authentication integration tests
         run: php backend/php/tests/auth-mysql-integration.php
