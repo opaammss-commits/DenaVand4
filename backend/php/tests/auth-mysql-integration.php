@@ -57,8 +57,8 @@ $registerCode = $sms->code();
 if (!$service->verifyOtpCode('09121234567', 'register', $registerCode)) {
     throw new RuntimeException('Valid registration OTP was rejected.');
 }
-$registered = $service->register('09121234567', 'TestPass123', $registerCode, '127.0.0.1', 'CI');
-if (($registered['user']['role'] ?? '') !== 'customer' || !$service->authenticate($registered['sessionToken'])) {
+$registered = $service->register('09121234567', 'TestPass123', $registerCode, '127.0.0.1', 'CI', 'CI Customer');
+if (($registered['user']['role'] ?? '') !== 'customer' || ($registered['user']['displayName'] ?? '') !== 'CI Customer' || !$service->authenticate($registered['sessionToken'])) {
     throw new RuntimeException('Customer registration/session test failed.');
 }
 $service->logout($registered['sessionToken']);
