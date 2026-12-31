@@ -1,0 +1,38 @@
+name: PHP Backend Validation
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+    paths:
+      - "backend/php/**"
+      - "backend/database/**"
+      - "config.example.php"
+      - ".github/workflows/php-backend.yml"
+  pull_request:
+    paths:
+      - "backend/php/**"
+      - "backend/database/**"
+      - "config.example.php"
+      - ".github/workflows/php-backend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  php-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          coverage: none
+      - name: Lint all PHP files
+        shell: bash
+        run: |
+          set -euo pipefail
+          find backend/php -type f -name '*.php' -print0 | while IFS= read -r -d '' file; do
+            php -l "$file"
+          done
+          php -l config.example.php
