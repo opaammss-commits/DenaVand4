@@ -18,7 +18,10 @@ final class SiteSettingsRepository
         $row=$stmt->fetch(PDO::FETCH_ASSOC);
         if(!$row)return null;
         $value=json_decode((string)$row['settings_json'],true);
-        return is_array($value)?$value:null;
+        if(!is_array($value))return null;
+        // Only explicitly public storefront fields may leave the server.
+        $allowed=['brandName','persianName','slogan','contactEmail','contactPhone','address','instagram','shippingCost','freeShippingThreshold','currencyLabel','navigation','footer'];
+        return array_intersect_key($value,array_flip($allowed));
     }
 
     public function saveSiteSettings(array $settings,int $actorUserId): array
