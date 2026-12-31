@@ -19,6 +19,8 @@ on:
       - "js/**"
       - "package.json"
       - "config.example.php"
+      - "docs/INSTALL-fa.md"
+      - "scripts/package-shared-hosting.sh"
       - ".github/workflows/php-backend.yml"
 
 permissions:
