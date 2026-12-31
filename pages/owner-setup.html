@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>راه‌اندازی اولیه مدیر | DENAVAND</title>
+  <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    body{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg-primary,#101114);color:var(--text-primary,#fff);font-family:inherit}
+    .owner-setup{width:min(100%,480px);padding:28px;border:1px solid var(--border,#333);border-radius:18px;background:var(--surface,#1b1c20)}
+    .owner-setup h1{font-size:1.2rem}.owner-setup p{color:var(--text-muted,#aaa);line-height:1.8;font-size:.9rem}
+    .owner-setup label{display:block;margin:14px 0 6px}.owner-setup input{width:100%;padding:12px;border:1px solid var(--border,#444);border-radius:9px;background:var(--bg-primary,#111);color:inherit}
+    .owner-setup button{width:100%;margin-top:20px;padding:13px;border:0;border-radius:9px;background:var(--accent,#b58b55);color:#111;font-weight:700;cursor:pointer}
+    .owner-setup button:disabled{opacity:.6;cursor:wait}.owner-setup [role=status]{margin-top:14px;line-height:1.8}
+  </style>
+</head>
+<body>
+  <main class="owner-setup">
+    <h1>ساخت اولین مدیر اصلی</h1>
+    <p>این فرم فقط با کلید راه‌اندازی محرمانه سرور و تا پیش از ایجاد اولین کاربر فعال است. پس از ساخت مدیر، کلید را از config.php حذف کنید.</p>
+    <form id="owner-setup-form">
+      <label for="bootstrap-token">کلید راه‌اندازی یک‌بارمصرف</label>
+      <input id="bootstrap-token" name="bootstrapToken" type="password" autocomplete="off" minlength="32" required>
+      <label for="mobile">شماره موبایل مدیر</label>
+      <input id="mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel" placeholder="09xxxxxxxxx" pattern="09[0-9]{9}" required>
+      <label for="display-name">نام نمایشی</label>
+      <input id="display-name" name="displayName" type="text" maxlength="120" autocomplete="name">
+      <label for="password">رمز عبور (حداقل ۱۲ نویسه، شامل حروف و عدد)</label>
+      <input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+      <label for="password-confirm">تکرار رمز عبور</label>
+      <input id="password-confirm" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+      <button id="owner-setup-submit" type="submit">ایجاد حساب Owner</button>
+      <div id="owner-setup-status" role="status" aria-live="polite"></div>
+    </form>
+  </main>
+  <script type="module" src="../js/owner-bootstrap.js"></script>
+</body>
+</html>
