@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/autoload.php';
 
 use Denavand\Auth\AuthMiddleware;
 use Denavand\Auth\AuthService;
+use Denavand\Auth\OwnerBootstrapService;
 use Denavand\Auth\SmsProviderInterface;
 
 final class TestSmsProvider implements SmsProviderInterface
