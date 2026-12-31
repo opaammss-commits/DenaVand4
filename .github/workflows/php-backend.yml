@@ -98,6 +98,8 @@ jobs:
         run: |
           mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/002_support_assistant.sql
           mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/003_site_homepage_settings.sql
+      - name: Run MySQL site settings integration tests
+        run: php backend/php/tests/site-settings-mysql-integration.php
       - name: Apply LaserCalc integration schema
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/004_lasercalc_integration.sql
       - name: Apply catalog schema
