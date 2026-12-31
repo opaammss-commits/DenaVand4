@@ -15,7 +15,7 @@ final class SiteSettingsController
 
     public function publicSite(): void
     {
-        Router::json(200,['ok'=>true,'settings'=>$this->settings->getPublicSiteSettings()]);
+        Router::json(200,['ok'=>true,'settings'=>$this->settings->getAdminSiteSettings()]);
     }
 
     public function adminSite(): void
