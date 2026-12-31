@@ -31,7 +31,8 @@ return [
         'provider' => 'disabled', // Use ippanel_pattern for IPPanel Edge pattern delivery
         'api_url' => '',
         'api_key' => '',
-        'sender' => '',
+        'sender' => '', // IPPanel sender number assigned to this account, E.164 format
+        'pattern_code' => '', // Approved IPPanel pattern code
         'enabled' => false, // Must remain false until real provider credentials and endpoint are configured
     ],
 ];
