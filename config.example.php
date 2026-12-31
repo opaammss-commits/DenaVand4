@@ -28,11 +28,11 @@ return [
         'owner_bootstrap_token_hash' => '',
     ],
     'sms' => [
-        'provider' => 'disabled', // Use ippanel_pattern for IPPanel Edge pattern delivery
+        'provider' => 'disabled', // Set to ippanel_pattern only after prerequisites are deployed
         'api_url' => '',
-        'api_key' => '',
-        'sender' => '', // IPPanel sender number assigned to this account, E.164 format
-        'pattern_code' => '', // Approved IPPanel pattern code
-        'enabled' => false, // Must remain false until real provider credentials and endpoint are configured
+        'api_key' => '', // Enter privately in server config.php; never commit
+        'sender' => '+983000505', // Owner-confirmed active IPPanel sender line
+        'pattern_code' => 'fmtpjg7lhgyc996', // Approved DENAVAND OTP pattern
+        'enabled' => false, // Keep disabled until owner-approved live verification
     ],
 ];
