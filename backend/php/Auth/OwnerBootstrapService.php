@@ -33,7 +33,7 @@ final class OwnerBootstrapService
             if (!is_string($hash)) throw new RuntimeException('ساخت رمز عبور امن انجام نشد.', 500);
             $stmt = $this->pdo->prepare("INSERT INTO users (mobile,password_hash,role,display_name,is_active) VALUES (?,?,'owner',?,1)");
             $name = trim((string)$displayName);
-            $stmt->execute([$mobile, $hash, $name !== '' ? mb_substr($name, 0, 120, 'UTF-8') : 'مدیر اصلی']);
+            $stmt->execute([$mobile, $hash, $name !== '' ? (function_exists('mb_substr') ? mb_substr($name, 0, 120, 'UTF-8') : substr($name, 0, 120)) : 'مدیر اصلی']);
             $this->pdo->commit();
         } catch (Throwable $e) {
             if ($this->pdo->inTransaction()) $this->pdo->rollBack();
