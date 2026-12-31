@@ -216,7 +216,7 @@ export function initAccountPage() {
                       <td class="tabular">${toPersianDigits(o.itemsCount)} کالا</td>
                       <td class="tabular">${formatToman(o.total)}</td>
                       <td><span class="status-text status-text--${o.statusKey}">${escapeHTML(({pending_payment:'در انتظار پرداخت',paid:'پرداخت‌شده',processing:'در حال تولید',ready_to_ship:'آماده ارسال',shipped:'ارسال‌شده',delivered:'تحویل‌شده',cancelled:'لغوشده',refunded:'مستردشده'})[o.status] || o.status)}</span></td>
-                    </tr>`).join('')}
+                    </tr>`).join('') : '<tr><td colspan="5" class="text-muted">هنوز سفارشی ثبت نشده است.</td></tr>'}
                 </tbody>
               </table>
             </div>` : ''}
