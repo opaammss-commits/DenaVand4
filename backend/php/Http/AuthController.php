@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Denavand\Http;
 
 use Denavand\Auth\AuthService;
-use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
@@ -17,7 +16,7 @@ final class AuthController
         $this->requireSameOrigin();
         $b = $this->body();
         try {
-            $this->issueSession($this->auth->register((string)($b['mobile'] ?? ''), (string)($b['password'] ?? ''), (string)($b['otpCode'] ?? ''), $this->ip(), $this->agent()));
+            $this->issueSession($this->auth->register((string)($b['mobile'] ?? ''), (string)($b['password'] ?? ''), (string)($b['otpCode'] ?? ''), $this->ip(), $this->agent(), isset($b['displayName']) ? (string)$b['displayName'] : null));
         } catch (Throwable $e) { $this->fail($e); }
     }
 
@@ -42,6 +41,10 @@ final class AuthController
         try {
             $purpose = (string)($b['purpose'] ?? 'register');
             $purpose = $purpose === 'reset_password' ? 'password_reset' : $purpose;
+            // Admin OTP challenges may only be issued after successful password verification in login().
+            if ($purpose === 'admin_login') {
+                throw new RuntimeException('برای دریافت کد ورود مدیر، ابتدا باید رمز عبور را تأیید کنید.', 403);
+            }
             $this->auth->requestOtp((string)($b['mobile'] ?? ''), $purpose, $this->ip());
             Router::json(200, ['ok' => true, 'message' => 'کد تأیید ارسال شد.']);
         } catch (Throwable $e) { $this->fail($e); }
@@ -55,6 +58,11 @@ final class AuthController
             $purpose = (string)($b['purpose'] ?? 'register');
             $mappedPurpose = $purpose === 'reset_password' ? 'password_reset' : $purpose;
             $code = (string)($b['code'] ?? $b['otpCode'] ?? '');
+            if ($mappedPurpose === 'customer_login') {
+                $result = $this->auth->completeCustomerLogin((string)($b['mobile'] ?? ''), $code, $this->ip(), $this->agent());
+                $this->issueSession($result);
+                return;
+            }
             if ($mappedPurpose !== 'admin_login') {
                 $verified = in_array($mappedPurpose, ['register', 'password_reset'], true)
                     && $this->auth->verifyOtpCode((string)($b['mobile'] ?? ''), $mappedPurpose, $code);

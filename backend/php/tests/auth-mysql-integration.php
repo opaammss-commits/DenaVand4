@@ -57,14 +57,35 @@ $registerCode = $sms->code();
 if (!$service->verifyOtpCode('09121234567', 'register', $registerCode)) {
     throw new RuntimeException('Valid registration OTP was rejected.');
 }
-$registered = $service->register('09121234567', 'TestPass123', $registerCode, '127.0.0.1', 'CI');
-if (($registered['user']['role'] ?? '') !== 'customer' || !$service->authenticate($registered['sessionToken'])) {
+$registered = $service->register('09121234567', 'TestPass123', $registerCode, '127.0.0.1', 'CI', 'CI Customer');
+if (($registered['user']['role'] ?? '') !== 'customer' || ($registered['user']['displayName'] ?? '') !== 'CI Customer' || !$service->authenticate($registered['sessionToken'])) {
     throw new RuntimeException('Customer registration/session test failed.');
 }
 $service->logout($registered['sessionToken']);
 if ($service->authenticate($registered['sessionToken']) !== null) {
     throw new RuntimeException('Revoked customer session remained valid.');
 }
+try {
+    $service->login('09121234567', 'TestPass123', '127.0.0.1', 'CI');
+    throw new RuntimeException('Customer password-only login unexpectedly created a session.');
+} catch (RuntimeException $e) {
+    if ($e->getCode() !== 403) throw $e;
+}
+
+// Customers can sign in with an SMS challenge; no password-only session is issued.
+$previousSms = $sms->lastMessage;
+$service->requestOtp('09139999998', 'customer_login', '127.0.0.1');
+if ($sms->lastMessage !== $previousSms) {
+    throw new RuntimeException('Customer login sent an OTP to a non-customer account.');
+}
+$service->requestOtp('09121234567', 'customer_login', '127.0.0.1');
+$customerLogin = $service->completeCustomerLogin('09121234567', $sms->code(), '127.0.0.1', 'CI');
+$customerSession = $service->authenticate($customerLogin['sessionToken']);
+if (empty($customerLogin['verifiedBySms']) || ($customerLogin['user']['role'] ?? '') !== 'customer'
+    || !$customerSession || ($customerSession['authLevel'] ?? '') !== 'sms_2fa') {
+    throw new RuntimeException('Customer SMS login/session assurance test failed.');
+}
+$service->logout($customerLogin['sessionToken']);
 
 $roles = ['owner', 'customer_support', 'order_manager'];
 foreach ($roles as $index => $role) {

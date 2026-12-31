@@ -23,7 +23,7 @@ final class AuthService
         }
     }
 
-    public function register(string $mobile, string $password, string $otp, ?string $ip, ?string $agent): array
+    public function register(string $mobile, string $password, string $otp, ?string $ip, ?string $agent, ?string $displayName = null): array
     {
         $mobile = self::normalizeMobile($mobile);
         self::validatePassword($password);
@@ -40,10 +40,12 @@ final class AuthService
                 throw new RuntimeException('امکان ساخت رمز عبور امن وجود ندارد.');
             }
             $stmt = $this->pdo->prepare(
-                "INSERT INTO users (mobile,password_hash,role,mobile_verified_at,password_changed_at)
-                 VALUES (?,?,'customer',UTC_TIMESTAMP(),UTC_TIMESTAMP())"
+                "INSERT INTO users (mobile,password_hash,role,display_name,mobile_verified_at,password_changed_at)
+                 VALUES (?,?,'customer',?,UTC_TIMESTAMP(),UTC_TIMESTAMP())"
             );
-            $stmt->execute([$mobile, $hash]);
+            $name = trim((string)$displayName);
+            $name = $name !== '' ? (function_exists('mb_substr') ? mb_substr($name, 0, 120, 'UTF-8') : substr($name, 0, 120)) : null;
+            $stmt->execute([$mobile, $hash, $name]);
             $userId = (int) $this->pdo->lastInsertId();
             $user = $this->loadUser($userId);
             $session = $this->createSession($userId, $ip, $agent);
@@ -56,7 +58,7 @@ final class AuthService
         }
     }
 
-    /** Customer login creates a session immediately; admin login always requires SMS OTP. */
+    /** Admin password login starts mandatory SMS 2FA; customer login is handled only by customer_login OTP. */
     public function login(string $mobile, string $password, ?string $ip, ?string $agent): array
     {
         $mobile = self::normalizeMobile($mobile);
@@ -73,9 +75,7 @@ final class AuthService
             $this->audit((int) $user['id'], 'admin_sms_challenge_issued', $ip);
             return ['requiresSmsOtp' => true, 'mobile' => $mobile];
         }
-        $session = $this->createSession((int) $user['id'], $ip, $agent);
-        $this->markLogin((int) $user['id']);
-        return ['requiresSmsOtp' => false, 'user' => $this->publicUser($user), 'sessionToken' => $session];
+        throw new RuntimeException('ورود مشتری فقط از طریق کد یک‌بارمصرف پیامکی انجام می‌شود.', 403);
     }
 
     public function completeAdminLogin(string $mobile, string $otp, ?string $ip, ?string $agent): array
@@ -101,10 +101,33 @@ final class AuthService
         }
     }
 
+    public function completeCustomerLogin(string $mobile, string $otp, ?string $ip, ?string $agent): array
+    {
+        $mobile = self::normalizeMobile($mobile);
+        $this->pdo->beginTransaction();
+        try {
+            $stmt = $this->pdo->prepare("SELECT * FROM users WHERE mobile = ? AND is_active = 1 LIMIT 1 FOR UPDATE");
+            $stmt->execute([$mobile]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$user || (string)$user['role'] !== 'customer') {
+                throw new RuntimeException('درخواست ورود مشتری معتبر نیست.', 401);
+            }
+            $this->consumeOtp($mobile, 'customer_login', $otp);
+            $session = $this->createSession((int)$user['id'], $ip, $agent, true);
+            $this->markLogin((int)$user['id']);
+            $this->audit((int)$user['id'], 'customer_login_sms_verified', $ip);
+            $this->pdo->commit();
+            return ['user' => $this->publicUser($user), 'sessionToken' => $session, 'verifiedBySms' => true];
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $e;
+        }
+    }
+
     public function requestOtp(string $mobile, string $purpose, ?string $ip, ?int $userId = null): void
     {
         $mobile = self::normalizeMobile($mobile);
-        if (!in_array($purpose, ['register', 'password_reset', 'admin_login'], true)) {
+        if (!in_array($purpose, ['register', 'password_reset', 'admin_login', 'customer_login'], true)) {
             throw new RuntimeException('درخواست پیامک معتبر نیست.', 422);
         }
         if ($purpose === 'register' && $this->userExists($mobile)) {
@@ -117,6 +140,19 @@ final class AuthService
         if ($purpose === 'admin_login' && !$this->userExists($mobile)) {
             throw new RuntimeException('درخواست ورود مدیر معتبر نیست.', 401);
         }
+        $rateLimitChecked = false;
+        if ($purpose === 'customer_login') {
+            $this->enforceRateLimit($mobile, $purpose, $ip);
+            $rateLimitChecked = true;
+            $stmt = $this->pdo->prepare("SELECT id,role,is_active FROM users WHERE mobile=? LIMIT 1");
+            $stmt->execute([$mobile]);
+            $u = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$u || !(int)$u['is_active'] || (string)$u['role'] !== 'customer') {
+                // Keep the outward OTP response indistinguishable to reduce account enumeration.
+                return;
+            }
+            $userId = (int)$u['id'];
+        }
         if ($purpose === 'admin_login') {
             $stmt = $this->pdo->prepare("SELECT id,role,is_active FROM users WHERE mobile=? LIMIT 1");
             $stmt->execute([$mobile]);
@@ -126,7 +162,7 @@ final class AuthService
             }
             $userId = (int) $u['id'];
         }
-        $this->enforceRateLimit($mobile, $purpose, $ip);
+        if (!$rateLimitChecked) $this->enforceRateLimit($mobile, $purpose, $ip);
         $code = (string) random_int(100000, 999999);
         $hash = hash_hmac('sha256', $code, $this->appKey);
         $ttl = $purpose === 'admin_login' ? max(60, $this->adminChallengeTtl) : 300;

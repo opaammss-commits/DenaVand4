@@ -6,6 +6,7 @@ require_once __DIR__ . '/autoload.php';
 use Denavand\Auth\AuthMiddleware;
 use Denavand\Auth\AuthService;
 use Denavand\Auth\DisabledSmsProvider;
+use Denavand\Auth\IppanelPatternSmsProvider;
 use Denavand\Auth\JsonHttpSmsProvider;
 use Denavand\Auth\OwnerBootstrapService;
 use Denavand\Config;
@@ -40,7 +41,13 @@ if (!is_string($appKey) || strlen($appKey) !== 32) {
 
 $smsEnabled = (bool) $config->get('sms.enabled', false);
 $smsProviderKey = (string) $config->get('sms.provider', 'disabled');
-if ($smsEnabled && $smsProviderKey === 'generic_json') {
+if ($smsEnabled && $smsProviderKey === 'ippanel_pattern') {
+    $sms = new IppanelPatternSmsProvider(
+        $config->requireString('sms.api_key'),
+        $config->requireString('sms.sender'),
+        $config->requireString('sms.pattern_code')
+    );
+} elseif ($smsEnabled && $smsProviderKey === 'generic_json') {
     $sms = new JsonHttpSmsProvider(
         $config->requireString('sms.api_url'),
         $config->requireString('sms.api_key'),
