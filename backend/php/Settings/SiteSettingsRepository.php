@@ -25,7 +25,7 @@ final class SiteSettingsRepository
     {
         $json=$this->encodePayload($settings,131072);
         $stmt=$this->pdo->prepare(
-            'INSERT INTO site_settings(id,settings_json,updated_by) VALUES(1,CAST(? AS JSON),?)
+            'INSERT INTO site_settings(id,settings_json,updated_by) VALUES(1,?,?)
              ON DUPLICATE KEY UPDATE settings_json=VALUES(settings_json),updated_by=VALUES(updated_by)'
         );
         $stmt->execute([$json,$actorUserId]);
@@ -64,30 +64,23 @@ final class SiteSettingsRepository
         $json=$this->encodePayload($config,262144);
         $this->pdo->beginTransaction();
         try{
+            // Materialize the singleton first so concurrent first saves serialize on its primary key.
+            $this->pdo->exec("INSERT IGNORE INTO homepage_settings(id,draft_config,published_config,is_published,version) VALUES(1,'{}','{}',0,0)");
             $stmt=$this->pdo->query('SELECT draft_config,published_config,is_published,version,published_at FROM homepage_settings WHERE id=1 LIMIT 1 FOR UPDATE');
             $row=$stmt->fetch(PDO::FETCH_ASSOC);
-            $currentVersion=$row?(int)$row['version']:0;
+            if(!$row)throw new RuntimeException('تنظیمات صفحه اصلی قابل بارگذاری نیست.',503);
+            $currentVersion=(int)$row['version'];
             if($expectedVersion!==null&&$expectedVersion!==$currentVersion){
                 throw new RuntimeException('نسخه تنظیمات صفحه اصلی تغییر کرده است؛ ابتدا اطلاعات را تازه‌سازی کنید.',409);
             }
             $nextVersion=$currentVersion+1;
-            if(!$row){
-                $published=$publish?$json:$json;
-                $insert=$this->pdo->prepare(
-                    'INSERT INTO homepage_settings(id,draft_config,published_config,is_published,version,published_at,updated_by)
-                     VALUES(1,CAST(? AS JSON),CAST(? AS JSON),?,?,?,?)'
-                );
-                $insert->execute([$json,$published,$publish?1:0,$nextVersion,$publish?gmdate('Y-m-d H:i:s'):null,$actorUserId]);
-            }else{
-                $published=$publish?$json:(string)$row['published_config'];
-                $isPublished=$publish?1:(int)$row['is_published'];
-                $publishedAt=$publish?gmdate('Y-m-d H:i:s'):$row['published_at'];
-                $update=$this->pdo->prepare(
-                    'UPDATE homepage_settings SET draft_config=CAST(? AS JSON),published_config=CAST(? AS JSON),
-                     is_published=?,version=?,published_at=?,updated_by=? WHERE id=1'
-                );
-                $update->execute([$json,$published,$isPublished,$nextVersion,$publishedAt,$actorUserId]);
-            }
+            $published=$publish?$json:(string)$row['published_config'];
+            $isPublished=$publish?1:(int)$row['is_published'];
+            $publishedAt=$publish?gmdate('Y-m-d H:i:s'):$row['published_at'];
+            $update=$this->pdo->prepare(
+                'UPDATE homepage_settings SET draft_config=?,published_config=?,is_published=?,version=?,published_at=?,updated_by=? WHERE id=1'
+            );
+            $update->execute([$json,$published,$isPublished,$nextVersion,$publishedAt,$actorUserId]);
             $this->pdo->commit();
             return $this->getAdminHomepage();
         }catch(Throwable $e){
