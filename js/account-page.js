@@ -48,7 +48,7 @@ export function initAccountPage() {
           <form id="account-auth-form" style="display:flex;flex-direction:column;gap:1rem;">
             <div class="field">
               <label for="account-mobile">شماره موبایل</label>
-              <input id="account-mobile" class="input mono" type="tel" inputmode="numeric" autocomplete="tel" placeholder="09123456789" value="${escapeHTML(pendingMobile)}" required />
+              <input id="account-mobile" class="input mono" type="tel" inputmode="numeric" autocomplete="tel" placeholder="09123456789" value="${escapeHTML(pendingMobile)}" ${otpSent ? "readonly" : ""} required />
             </div>
             ${mode === 'register' ? `
               <div class="field"><label for="account-display-name">نام و نام خانوادگی</label><input id="account-display-name" class="input" type="text" maxlength="120" autocomplete="name" required /></div>
@@ -61,6 +61,7 @@ export function initAccountPage() {
             ` : ''}
             ${otpSent ? `
               <div class="field"><label for="account-otp">کد تأیید پیامکی</label><input id="account-otp" class="input mono" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="کد ۶ رقمی" required /></div>
+              <button type="button" id="account-resend-otp" class="btn btn-ghost btn-block">ارسال مجدد کد</button>
             ` : ''}
             <div id="account-auth-status" class="field-error" role="status" aria-live="polite"></div>
             ${!otpSent
@@ -100,6 +101,26 @@ export function initAccountPage() {
       otpSent = true;
       renderAuth();
       setStatus(result.message || 'کد تأیید ارسال شد.');
+    });
+
+    root.querySelector('#account-resend-otp')?.addEventListener('click', async () => {
+      if (busy || !pendingMobile) return;
+      busy = true;
+      const button = root.querySelector('#account-resend-otp');
+      button.disabled = true;
+      button.textContent = 'در حال ارسال…';
+      const purpose = mode === 'login' ? 'customer_login' : mode === 'recover' ? 'reset_password' : 'register';
+      const result = await requestPhoneVerificationOtp(pendingMobile, { purpose });
+      busy = false;
+      if (!result.ok) {
+        setStatus(result.message || 'ارسال مجدد پیامک انجام نشد.', true);
+        button.disabled = false;
+        button.textContent = 'ارسال مجدد کد';
+        return;
+      }
+      setStatus(result.message || 'کد جدید ارسال شد.');
+      button.disabled = false;
+      button.textContent = 'ارسال مجدد کد';
     });
 
     root.querySelector('#account-auth-form')?.addEventListener('submit', async (event) => {
