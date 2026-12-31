@@ -6,6 +6,7 @@ require_once __DIR__ . '/autoload.php';
 use Denavand\Auth\AuthMiddleware;
 use Denavand\Auth\AuthService;
 use Denavand\Auth\DisabledSmsProvider;
+use Denavand\Auth\IppanelPatternSmsProvider;
 use Denavand\Auth\JsonHttpSmsProvider;
 use Denavand\Auth\OwnerBootstrapService;
 use Denavand\Config;
