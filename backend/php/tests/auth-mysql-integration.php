@@ -65,6 +65,12 @@ $service->logout($registered['sessionToken']);
 if ($service->authenticate($registered['sessionToken']) !== null) {
     throw new RuntimeException('Revoked customer session remained valid.');
 }
+try {
+    $service->login('09121234567', 'TestPass123', '127.0.0.1', 'CI');
+    throw new RuntimeException('Customer password-only login unexpectedly created a session.');
+} catch (RuntimeException $e) {
+    if ($e->getCode() !== 403) throw $e;
+}
 
 // Customers can sign in with an SMS challenge; no password-only session is issued.
 $previousSms = $sms->lastMessage;
