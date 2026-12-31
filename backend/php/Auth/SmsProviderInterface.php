@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Denavand\\Auth;
+namespace Denavand\Auth;
 
 interface SmsProviderInterface
 {
