@@ -18,3 +18,18 @@ For an existing installation, back up the database and apply `backend/database/0
 ## SMS provider
 
 The existing server-side SMS provider configuration must be enabled and valid. If SMS is disabled or delivery fails, the API fails closed; it never returns an OTP to the browser or creates a session.
+
+
+### IPPanel Edge Pattern configuration
+
+Set these values in the private server-side `config.php` (never commit credentials):
+
+- `sms.enabled`: `true` only after the API key, assigned sender number, and approved pattern are configured.
+- `sms.provider`: `ippanel_pattern`
+- `sms.api_key`: IPPanel access key (secret).
+- `sms.sender`: the exact E.164 sender number assigned to this account, confirmed in the account or by IPPanel support.
+- `sms.pattern_code`: the approved DENAVAND pattern code.
+
+The provider sends `POST https://edge.ippanel.com/v1/api/send` with `sending_type=pattern`, one recipient, and `params.code`. The API key is sent as the raw `Authorization` header value (no `Bearer` prefix). No phonebook data is sent. The API response is accepted only when HTTP is 2xx, `meta.status=true`, and `data.message_outbox_ids` is non-empty.
+
+Iranian mobile numbers are converted from the application's normalized `09xxxxxxxxx` format to E.164 `+989xxxxxxxxx`. Do not enable the provider until the sender number is verified as assigned to this account.
