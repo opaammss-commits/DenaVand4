@@ -2029,7 +2029,7 @@ function renderSettingsSection(el) {
       : cloneDefaultFooter().columns
   };
 
-  function persistAll(msg) {
+  async function persistAll(msg) {
     const cleanNav = navDraft
       .map((item, idx) => ({
         id: String(item.id || `nav-${idx + 1}`).trim(),
@@ -2066,11 +2066,16 @@ function renderSettingsSection(el) {
       navigation: cleanNav,
       footer: cleanFooter
     };
-    Store.setSettings(next);
+    const result = await Store.setSettings(next);
+    if (!result.ok) {
+      showToast(result.message || 'ذخیره تنظیمات وب‌سایت ناموفق بود.', 'error');
+      return false;
+    }
     draft = next;
     navDraft = cleanNav.map((n) => ({ ...n }));
     footerDraft = structuredClone(cleanFooter);
     showToast(msg || 'تنظیمات وب‌سایت ذخیره شد.', 'success');
+    return true;
   }
 
   function renderGeneralTab() {
@@ -2199,7 +2204,7 @@ function renderSettingsSection(el) {
     );
 
     // General form
-    el.querySelector('#settings-general-form')?.addEventListener('submit', (e) => {
+    el.querySelector('#settings-general-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       draft.persianName = document.getElementById('st-fa-name').value.trim();
       draft.brandName = document.getElementById('st-brand').value.trim();
@@ -2210,7 +2215,7 @@ function renderSettingsSection(el) {
       draft.shippingCost = Number(document.getElementById('st-ship').value) || 0;
       draft.freeShippingThreshold = Number(document.getElementById('st-free').value) || 0;
       draft.address = document.getElementById('st-addr').value.trim();
-      persistAll('تنظیمات برند و اطلاعات عمومی ذخیره شد.');
+      await persistAll('تنظیمات برند و اطلاعات عمومی ذخیره شد.');
     });
 
     // Navigation editor
@@ -2258,9 +2263,8 @@ function renderSettingsSection(el) {
       showToast('منوی پیش‌فرض بارگذاری شد. برای اعمال نهایی روی «ذخیره» بزنید.', 'info');
       render();
     });
-    el.querySelector('#st-nav-save')?.addEventListener('click', () => {
-      persistAll('منوی ناوبری هدر ذخیره شد.');
-      render();
+    el.querySelector('#st-nav-save')?.addEventListener('click', async () => {
+      if (await persistAll('منوی ناوبری هدر ذخیره شد.')) render();
     });
 
     // Footer editor
@@ -2315,9 +2319,8 @@ function renderSettingsSection(el) {
       showToast('فوتر پیش‌فرض بارگذاری شد. برای اعمال نهایی روی «ذخیره» بزنید.', 'info');
       render();
     });
-    el.querySelector('#st-ft-save')?.addEventListener('click', () => {
-      persistAll('تنظیمات فوتر ذخیره شد.');
-      render();
+    el.querySelector('#st-ft-save')?.addEventListener('click', async () => {
+      if (await persistAll('تنظیمات فوتر ذخیره شد.')) render();
     });
   }
 
