@@ -53,6 +53,11 @@ $sessionTtl = max(900, (int) $config->get('security.session_ttl_seconds', 86400)
 $adminChallengeTtl = max(60, (int) $config->get('security.admin_2fa_ttl_seconds', 300));
 $auth = new AuthService($pdo, $sms, $appKey, $sessionTtl, $adminChallengeTtl);
 $authController = new AuthController($auth, $baseUrl, $sessionTtl);
+$ownerBootstrapHash = (string) $config->get('security.owner_bootstrap_token_hash', '');
+if ($ownerBootstrapHash !== '') {
+    $ownerBootstrap = new OwnerBootstrapController(new OwnerBootstrapService($pdo), $baseUrl, $ownerBootstrapHash);
+    $router->add('POST', '/api/auth/owner/bootstrap', static fn () => $ownerBootstrap->create());
+}
 $authMiddleware = new AuthMiddleware($auth, $baseUrl);
 
 $router->add('POST', '/api/auth/register', static fn () => $authController->register());
