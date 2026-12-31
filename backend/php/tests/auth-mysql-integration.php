@@ -46,6 +46,15 @@ foreach ($roles as $index => $role) {
     $mobile = '0913000000' . ($index + 1);
     $stmt = $pdo->prepare('INSERT INTO users (mobile,password_hash,role,mobile_verified_at) VALUES (?,?,?,UTC_TIMESTAMP())');
     $stmt->execute([$mobile, password_hash('AdminPass123', PASSWORD_DEFAULT), $role]);
+    $adminUserId = (int) $pdo->lastInsertId();
+
+    // Public OTP issuance must not allow an admin to bypass the password step.
+    try {
+        $service->requestOtp($mobile, 'admin_login', '127.0.0.1', $adminUserId);
+        throw new RuntimeException('Admin SMS OTP was issued without prior password verification.');
+    } catch (RuntimeException $e) {
+        if ((int) $e->getCode() !== 403) throw $e;
+    }
 
     $login = $service->login($mobile, 'AdminPass123', '127.0.0.1', 'CI');
     if (empty($login['requiresSmsOtp']) || isset($login['sessionToken'])) {
