@@ -67,6 +67,11 @@ if ($service->authenticate($registered['sessionToken']) !== null) {
 }
 
 // Customers can sign in with an SMS challenge; no password-only session is issued.
+$previousSms = $sms->lastMessage;
+$service->requestOtp('09139999998', 'customer_login', '127.0.0.1');
+if ($sms->lastMessage !== $previousSms) {
+    throw new RuntimeException('Customer login sent an OTP to a non-customer account.');
+}
 $service->requestOtp('09121234567', 'customer_login', '127.0.0.1');
 $customerLogin = $service->completeCustomerLogin('09121234567', $sms->code(), '127.0.0.1', 'CI');
 $customerSession = $service->authenticate($customerLogin['sessionToken']);
