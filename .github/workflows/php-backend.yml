@@ -77,6 +77,6 @@ jobs:
       - name: Apply core identity schema
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/000_core_identity.sql
       - name: Apply customer SMS login migration
-        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/001_customer_sms_login.sql
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/005_customer_sms_login.sql
       - name: Run MySQL authentication integration tests
         run: php backend/php/tests/auth-mysql-integration.php
