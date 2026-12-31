@@ -20,7 +20,7 @@ final class JsonHttpSmsProvider implements SmsProviderInterface
         }
     }
 
-    public function send(string $mobile, string $message): void
+    public function send(string $mobile, string $message, array $templateParams = []): void
     {
         if (!function_exists('curl_init')) {
             throw new RuntimeException('PHP cURL extension is required for SMS delivery.');
