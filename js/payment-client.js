@@ -313,15 +313,22 @@ export async function fetchPublicPaymentMethods() {
  * Server MUST recompute prices, discounts, and shipping strictly from the database.
  */
 export async function initiateCheckoutPayment(payload) {
+  let paymentIdempotencyKey = payload.paymentIdempotencyKey || '';
+  try { if (!paymentIdempotencyKey) paymentIdempotencyKey = generateIdempotencyKey(); }
+  catch { return { ok: false, message: 'مرورگر امکان ایجاد شناسه امن تراکنش را ندارد؛ پرداخت آغاز نشد.' }; }
   const res = await safePaymentApi(PAYMENT_ENDPOINTS.checkoutInitiate, {
     method: 'POST',
-    body: JSON.stringify(payload)
+    body: JSON.stringify({ ...payload, paymentIdempotencyKey })
   });
   if (!res.ok) {
+    if (res.data?.pending === true && res.data?.statusToken && res.data?.orderId) {
+      try { sessionStorage.setItem(`denavand_payment_status_${res.data.orderId}`, String(res.data.statusToken)); } catch {}
+      return { ...res, pending: true, orderId: String(res.data.orderId), transactionId: res.data.transactionId || null, message: res.data.message || 'وضعیت پرداخت در حال بررسی است.' };
+    }
     if (res.backendUnavailable) {
       return {
         ...res,
-        message: 'سرویس پرداخت سرور (POST /api/checkout/payment) هنوز متصل نیست. برای حفظ امنیت، هیچ پرداختی شبیه‌سازی نشد.'
+        message: 'سرویس پرداخت سرور در دسترس نیست. برای حفظ امنیت، هیچ پرداختی شبیه‌سازی نشد.'
       };
     }
     return res;
@@ -338,10 +345,15 @@ export async function initiateCheckoutPayment(payload) {
     };
   }
 
+  const orderId = String(res.data?.orderId || '');
+  const statusToken = String(res.data?.statusToken || '');
+  if (!orderId || statusToken.length < 40) return { ok: false, message: 'مجوز امن استعلام نتیجه پرداخت از سرور دریافت نشد.' };
+  try { sessionStorage.setItem(`denavand_payment_status_${orderId}`, statusToken); }
+  catch { return { ok: false, message: 'ذخیره امن موقت نتیجه پرداخت در این مرورگر ممکن نیست؛ پرداخت آغاز نشد.' }; }
   return {
     ok: true,
     status: res.status,
-    orderId: String(res.data?.orderId || ''),
+    orderId,
     transactionId: res.data?.transactionId || null,
     providerKey: String(res.data?.providerKey || ''),
     redirectUrl
@@ -356,9 +368,11 @@ export async function fetchPaymentVerificationStatus({ orderId, tx }) {
   const params = new URLSearchParams();
   if (orderId) params.set('orderId', String(orderId));
   if (tx) params.set('tx', String(tx));
-
+  let statusToken = '';
+  try { statusToken = sessionStorage.getItem(`denavand_payment_status_${orderId}`) || ''; } catch {}
   const res = await safePaymentApi(`${PAYMENT_ENDPOINTS.checkoutStatus}?${params.toString()}`, {
-    method: 'GET'
+    method: 'GET',
+    headers: statusToken ? { Authorization: `Bearer ${statusToken}` } : {}
   });
 
   if (!res.ok) {
@@ -369,6 +383,9 @@ export async function fetchPaymentVerificationStatus({ orderId, tx }) {
     };
   }
 
+  if (res.data?.status === 'paid' || ['failed','cancelled','amount_mismatch'].includes(String(res.data?.status || ''))) {
+    try { sessionStorage.removeItem(`denavand_payment_status_${orderId}`); } catch {}
+  }
   return {
     ok: true,
     backendUnavailable: false,

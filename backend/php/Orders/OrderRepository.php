@@ -59,8 +59,8 @@ final class OrderRepository
             $total=max(0,(int)$discount['finalSubtotal']+$shippingCost);
             $orderId='DNV-'.gmdate('ymd').'-'.strtoupper(bin2hex(random_bytes(4)));
             $gatewayId=null;
-            if($paymentMethod==='gateway-online'){$q=$this->pdo->query("SELECT id FROM payment_gateways WHERE is_enabled=1 AND is_default=1 AND connection_status='connected' LIMIT 1");$gatewayId=(int)$q->fetchColumn();if($gatewayId<1)throw new RuntimeException('درگاه پرداخت آنلاین آماده استفاده نیست.',503);}
-            elseif(str_starts_with($paymentMethod,'gateway:')){$gatewayId=(int)substr($paymentMethod,8);$q=$this->pdo->prepare("SELECT id FROM payment_gateways WHERE id=? AND is_enabled=1 AND connection_status='connected' LIMIT 1");$q->execute([$gatewayId]);if(!$q->fetchColumn())throw new RuntimeException('درگاه انتخاب‌شده فعال یا متصل نیست.',409);}
+            if($paymentMethod==='gateway-online'){$q=$this->pdo->query("SELECT id FROM payment_gateways WHERE is_enabled=1 AND is_default=1 LIMIT 1");$gatewayId=(int)$q->fetchColumn();if($gatewayId<1)throw new RuntimeException('درگاه پرداخت آنلاین آماده استفاده نیست.',503);}
+            elseif(str_starts_with($paymentMethod,'gateway:')){$gatewayId=(int)substr($paymentMethod,8);$q=$this->pdo->prepare("SELECT id FROM payment_gateways WHERE id=? AND is_enabled=1 LIMIT 1");$q->execute([$gatewayId]);if(!$q->fetchColumn())throw new RuntimeException('درگاه انتخاب‌شده فعال یا متصل نیست.',409);}
             $q=$this->pdo->prepare("INSERT INTO orders(id,idempotency_key,customer_id,user_id,customer_name,customer_mobile,customer_email,province,city,shipping_address,postal_code,customer_note,shipping_method,shipping_cost_toman,subtotal_toman,discount_toman,total_toman,total_quantity,status,payment_status,payment_method,payment_gateway_id,discount_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending_payment','pending',?,?,?)");
             $q->execute([$orderId,$key,$customerId,$user?(int)$user['id']:null,$customer['name'],$customer['mobile'],$customer['email']?:null,$customer['province'],$customer['city'],$customer['address'],$customer['postalCode'],$customer['note']?:null,$shippingMethod,$shippingCost,$discount['rawSubtotal'],$discount['totalDiscount'],$total,$discount['totalQuantity'],$paymentMethod,$gatewayId,json_encode($discount['appliedDiscounts'],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
             $insert=$this->pdo->prepare('INSERT INTO order_items(order_id,product_id,product_code,product_title,variant_key,variant_json,quantity,unit_price_toman,line_subtotal_toman,line_discount_toman,line_total_toman,inventory_state,product_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)');
@@ -133,6 +133,42 @@ final class OrderRepository
     public function commitInventoryReservations(string $orderId): void { $q=$this->pdo->prepare("UPDATE order_items SET inventory_state='committed' WHERE order_id=? AND inventory_state='reserved'");$q->execute([$orderId]); }
 
     private function releaseInventoryReservations(string $orderId,int $actorId): void { $q=$this->pdo->prepare("SELECT id,product_id,quantity FROM order_items WHERE order_id=? AND inventory_state='reserved' FOR UPDATE");$q->execute([$orderId]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);$update=$this->pdo->prepare('UPDATE products SET stock=stock+?,version=version+1 WHERE id=?');$movement=$this->pdo->prepare("INSERT INTO product_inventory_movements(product_id,order_id,order_item_id,movement_type,quantity_delta,actor_user_id,note) VALUES(?,?,?,'order_release',?,?,?)");foreach($rows as $row){$qty=(int)$row['quantity'];$update->execute([$qty,(string)$row['product_id']]);$movement->execute([(string)$row['product_id'],$orderId,(int)$row['id'],$qty,$actorId,'آزادسازی موجودی سفارش لغوشده']);}$q=$this->pdo->prepare("UPDATE order_items SET inventory_state='released' WHERE order_id=? AND inventory_state='reserved'");$q->execute([$orderId]); }
+
+    public function applyLaserCalcProductionStatus(string $orderId,string $next,?int $progress,?string $note,?int $deviceId,?string $ip): bool
+    {
+        $allowed=['paid'=>['processing'],'processing'=>['ready_to_ship'],'ready_to_ship'=>['shipped']];
+        if(!in_array($next,['processing','ready_to_ship','shipped'],true))return false;
+        $this->pdo->beginTransaction();
+        try{
+            $q=$this->pdo->prepare('SELECT status,payment_status FROM orders WHERE id=? FOR UPDATE');$q->execute([$orderId]);$row=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$row||$row['payment_status']!=='paid'||!in_array($next,$allowed[(string)$row['status']]??[],true)){$this->pdo->rollBack();return false;}
+            $q=$this->pdo->prepare('UPDATE orders SET status=? WHERE id=?');$q->execute([$next,$orderId]);
+            $audit='به‌روزرسانی وضعیت تولید از LaserCalc device #'.(int)$deviceId;
+            if($progress!==null)$audit.='؛ پیشرفت '.$progress.'٪';
+            if($note!==null&&trim($note)!=='')$audit.='؛ '.mb_substr(trim($note),0,300);
+            $q=$this->pdo->prepare('INSERT INTO order_status_history(order_id,old_status,new_status,note,actor_user_id,ip_address) VALUES(?,?,?,?,NULL,?)');$q->execute([$orderId,(string)$row['status'],$next,$this->text($audit,500),$ip]);
+            $this->pdo->commit();return true;
+        }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+
+    public function markGatewayPaymentPaid(string $orderId,array $payment): void
+    {
+        $ownsTransaction=!$this->pdo->inTransaction();if($ownsTransaction)$this->pdo->beginTransaction();
+        try{
+            $q=$this->pdo->prepare('SELECT status,payment_status,payment_method,payment_gateway_id,total_toman FROM orders WHERE id=? FOR UPDATE');$q->execute([$orderId]);$order=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$order)throw new RuntimeException('سفارش مربوط به تراکنش درگاه یافت نشد.',404);
+            if($order['payment_status']==='paid'||$order['status']!=='pending_payment')throw new RuntimeException('این سفارش قبلاً پرداخت شده یا دیگر در وضعیت قابل پرداخت نیست.',409);
+            if($order['status']!=='pending_payment'||$order['payment_status']!=='pending'||!str_starts_with((string)$order['payment_method'],'gateway'))throw new RuntimeException('سفارش در وضعیت قابل پرداخت آنلاین نیست.',409);
+            if((int)$order['payment_gateway_id']!==(int)($payment['gatewayId']??0))throw new RuntimeException('درگاه تراکنش با درگاه ثبت‌شده سفارش مطابقت ندارد.',409);
+            $expected=(int)$order['total_toman']*10;if($expected<1||$expected!==(int)($payment['amountIrr']??0))throw new RuntimeException('مبلغ تراکنش با مبلغ سفارش مطابقت ندارد.',409);
+            $reference=$this->text((string)($payment['referenceId']??''),191,true);if($reference==='')throw new RuntimeException('شماره مرجع پرداخت معتبر نیست.');
+            $q=$this->pdo->prepare("UPDATE orders SET payment_status='paid',status='paid',payment_reference_id=?,paid_amount_irr=?,paid_at=UTC_TIMESTAMP() WHERE id=? AND payment_status='pending'");$q->execute([$reference,$expected,$orderId]);
+            if($q->rowCount()!==1)throw new RuntimeException('وضعیت پرداخت سفارش هم‌زمان تغییر کرده است.',409);
+            $q=$this->pdo->prepare("INSERT INTO order_status_history(order_id,old_status,new_status,note,actor_user_id,ip_address) VALUES(?,'pending_payment','paid',?,NULL,NULL)");$q->execute([$orderId,'تأیید سروربه‌سرور درگاه؛ تراکنش #'.(int)($payment['transactionId']??0)]);
+            $this->commitInventoryReservations($orderId);
+            if($ownsTransaction)$this->pdo->commit();
+        }catch(Throwable $e){if($ownsTransaction&&$this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
 
     public function verifyManualPayment(string $id,int $actorId,?string $ip,string $reference,string $note=''): array
     {

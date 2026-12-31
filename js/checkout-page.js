@@ -1,8 +1,7 @@
 /**
- * DENAVAND — Checkout Interface Controller (Ready for future Iranian Payment Gateway)
- * Authoritatively recalculates discounts from catalog & campaign rules on every render
- * and re-validates usage caps on submission before persisting order & redemptions.
- * Explicitly does NOT simulate real bank payment success.
+ * DENAVAND — Checkout Interface Controller
+ * Displays local estimates only; all prices, stock, shipping and discounts are recalculated by PHP/MySQL.
+ * No order or payment success is simulated or persisted locally.
  */
 
 import { Store } from './storage.js';
@@ -12,8 +11,7 @@ import { getCartItems, clearCart } from './cart.js';
 import {
   evaluateCartDiscounts,
   normalizeCode,
-  recordDiscountRedemptions,
-  validateSingleCoupon
+  // coupon eligibility is checked by the server at checkout
 } from './discount-engine.js';
 import {
   fetchPaymentVerificationStatus,
@@ -41,6 +39,7 @@ function renderCallbackVerificationView(root) {
     if (res.ok && res.verifiedByServer && res.paymentStatus === 'paid') {
       Store.setAppliedCoupons([]);
       clearCart();
+      try { sessionStorage.removeItem('denavand_checkout_order_key'); } catch {}
       root.innerHTML = `
         <div class="panel" style="max-width:680px;margin-inline:auto;border-color:var(--status-success);">
           <h2 style="font-size:1.25rem;margin-bottom:0.65rem;">پرداخت با موفقیت تأیید شد</h2>
@@ -124,6 +123,7 @@ export function initCheckoutPage() {
   let shippingMethod = 'post';
   let couponFeedback = null;
   let orderSubmitted = false;
+  let activeOrderIdempotencyKey = (() => { try { return sessionStorage.getItem('denavand_checkout_order_key') || null; } catch { return null; } })();
   let customerDraft = {
     name: Store.getAccount()?.name || '',
     phone: toEnglishDigits(Store.getAccount()?.phone || ''),
@@ -190,7 +190,7 @@ export function initCheckoutPage() {
     const ship = calcShipping(evalRes.finalSubtotal);
     const total = Math.max(0, evalRes.finalSubtotal + ship);
     const provinces = Object.keys(IRAN_PROVINCES);
-    const invalidStored = evalRes.rejectedCoupons.filter((r) => storedCodes.includes(r.code));
+    const invalidStored = Store.getDiscountCampaigns().length ? evalRes.rejectedCoupons.filter((r) => storedCodes.includes(r.code)) : [];
 
     root.innerHTML = `
       <div class="notice-bar notice-bar--warn" style="margin-bottom:1.5rem;">
@@ -339,7 +339,7 @@ export function initCheckoutPage() {
 
             ${evalRes.appliedCouponCodes.length ? `
               <div class="applied-coupon-list">
-                ${evalRes.appliedCouponCodes.map((code) => `
+                ${storedCodes.map((code) => `
                   <span class="applied-coupon-chip">
                     <strong class="mono">${escapeHTML(code)}</strong>
                     <button type="button" data-co-rm-coupon="${escapeHTML(code)}" aria-label="حذف کد">×</button>
@@ -379,23 +379,23 @@ export function initCheckoutPage() {
 
     document.getElementById('co-coupon-apply')?.addEventListener('click', () => {
       saveDomFormState();
-      const raw = document.getElementById('co-coupon-input')?.value || '';
+      const code = normalizeCode(document.getElementById('co-coupon-input')?.value || '');
       const currentCodes = Store.getAppliedCoupons();
-      const res = validateSingleCoupon({
-        code: raw,
-        existingCodes: currentCodes,
-        ...getEvalCtx(currentCodes)
-      });
-      if (!res.ok) {
-        couponFeedback = { type: 'error', text: res.message };
-        showToast(res.message, 'error');
+      if (!/^[A-Z0-9_-]{3,64}$/.test(code)) {
+        couponFeedback = { type: 'error', text: 'کد تخفیف معتبر وارد کنید.' };
+        showToast(couponFeedback.text, 'error');
         render();
         return;
       }
-      const nextCodes = evalRes.settings.allowStacking ? [...currentCodes, res.code] : [res.code];
-      Store.setAppliedCoupons(nextCodes);
-      couponFeedback = { type: 'success', text: res.message };
-      showToast(res.message, 'success');
+      if (currentCodes.includes(code)) {
+        couponFeedback = { type: 'info', text: 'این کد قبلاً به سفارش اضافه شده است.' };
+        showToast(couponFeedback.text, 'info');
+        render();
+        return;
+      }
+      Store.setAppliedCoupons([...currentCodes, code]);
+      couponFeedback = { type: 'info', text: 'کد ثبت شد؛ اعتبار و مبلغ تخفیف هنگام ثبت سفارش در سرور بررسی می‌شود.' };
+      showToast(couponFeedback.text, 'info');
       render();
     });
 
@@ -436,9 +436,11 @@ export function initCheckoutPage() {
         return;
       }
 
-      let idempotencyKey;
-      try { idempotencyKey = generateIdempotencyKey(); }
-      catch { showToast('مرورگر شما امکان ایجاد شناسه امن سفارش را ندارد؛ از مرورگر به‌روز استفاده کنید.', 'error'); return; }
+      if (!activeOrderIdempotencyKey) {
+        try { activeOrderIdempotencyKey = generateIdempotencyKey(); sessionStorage.setItem('denavand_checkout_order_key', activeOrderIdempotencyKey); }
+        catch { activeOrderIdempotencyKey = null; showToast('مرورگر شما امکان ایجاد شناسه امن سفارش را ندارد؛ از مرورگر به‌روز استفاده کنید.', 'error'); return; }
+      }
+      const idempotencyKey = activeOrderIdempotencyKey;
       const checkoutPayload = {
         idempotencyKey,
         shippingMethod,
@@ -474,9 +476,47 @@ export function initCheckoutPage() {
           : null;
         setSubmitting(true, 'در حال اتصال امن به درگاه...');
         const payRes = await initiateCheckoutPayment({ ...checkoutPayload, gatewayId: chosenGatewayId });
+        if (!payRes.ok && payRes.pending) {
+          setSubmitting(false);
+          orderSubmitted = true;
+          root.innerHTML = `
+            <div class="panel" style="border-color:var(--status-warning);">
+              <h2 style="font-size:1.2rem;margin-bottom:.65rem;">وضعیت درخواست پرداخت در حال بررسی است</h2>
+              <p style="font-size:.88rem;line-height:1.9;">پاسخ قطعی از درگاه دریافت نشده است. برای جلوگیری از برداشت تکراری، پرداخت دیگری ایجاد نکنید. سفارش شما در وضعیت بررسی باقی مانده است.</p>
+              <div class="summary-row"><span>شماره سفارش</span><strong class="mono">${escapeHTML(payRes.orderId || '—')}</strong></div>
+              <div class="summary-row"><span>شناسه تراکنش</span><strong class="mono">${escapeHTML(String(payRes.transactionId || '—'))}</strong></div>
+              <div class="notice-bar notice-bar--warn" role="status" style="margin-top:1rem;">${escapeHTML(payRes.message || 'در صورت ادامه وضعیت، با پشتیبانی فروشگاه تماس بگیرید.')}</div>
+              <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1.25rem;">
+                <button type="button" id="co-check-payment-status" class="btn btn-primary btn-sm">استعلام وضعیت پرداخت</button>
+                <a href="/pages/account.html" class="btn btn-outline btn-sm">پیگیری سفارش‌ها</a>
+                <a href="/pages/shop.html" class="btn btn-outline btn-sm">بازگشت به فروشگاه</a>
+              </div>
+            </div>`;
+          root.querySelector('#co-check-payment-status')?.addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            const statusRes = await fetchPaymentVerificationStatus({ orderId: payRes.orderId, tx: payRes.transactionId });
+            button.disabled = false;
+            if (statusRes.ok && statusRes.verifiedByServer && statusRes.paymentStatus === 'paid') {
+              Store.setAppliedCoupons([]);
+              clearCart();
+              try { sessionStorage.removeItem('denavand_checkout_order_key'); } catch {}
+              root.innerHTML = `<div class="panel" style="border-color:var(--status-success);"><h2>پرداخت با موفقیت تأیید شد</h2><p>شماره سفارش: <strong class="mono">${escapeHTML(statusRes.orderId)}</strong></p><p>شماره مرجع: <strong class="mono">${escapeHTML(statusRes.referenceId)}</strong></p><p>مبلغ تأییدشده: <strong>${formatToman(statusRes.amountToman)}</strong></p><a href="/pages/account.html" class="btn btn-primary btn-sm">مشاهده سفارش‌ها</a></div>`;
+            } else if (statusRes.ok && statusRes.paymentStatus === 'pending') {
+              showToast('درگاه هنوز نتیجه قطعی اعلام نکرده است؛ از پرداخت مجدد خودداری کنید.', 'info');
+            } else if (statusRes.ok && ['failed','cancelled','amount_mismatch'].includes(statusRes.paymentStatus)) {
+              showToast('پرداخت تأیید نشد. می‌توانید صفحه را تازه‌سازی کرده و دوباره تلاش کنید.', 'error');
+              const retry = document.createElement('button');retry.type='button';retry.className='btn btn-secondary btn-sm';retry.textContent='تلاش مجدد';retry.addEventListener('click',()=>window.location.reload());button.parentElement.appendChild(retry);
+            } else {
+              showToast(statusRes.message || 'استعلام وضعیت پرداخت ناموفق بود.', 'error');
+            }
+          });
+          root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
         if (!payRes.ok || !payRes.redirectUrl) {
           setSubmitting(false);
-          showToast(payRes.message || 'سرویس پرداخت آنلاین هنوز آماده نیست؛ سفارش ثبت نشد.', 'error');
+          showToast(payRes.message || 'سرویس پرداخت آنلاین در دسترس نیست؛ هیچ پرداخت موفقی ثبت نشد.', 'error');
           return;
         }
         window.location.assign(payRes.redirectUrl);
@@ -498,6 +538,8 @@ export function initCheckoutPage() {
         const order = orderRes.order;
         Store.setAppliedCoupons([]);
         clearCart();
+        activeOrderIdempotencyKey = null;
+        try { sessionStorage.removeItem('denavand_checkout_order_key'); } catch {}
         orderSubmitted = true;
         root.innerHTML = `
           <div class="panel" style="border-color:var(--brand-primary);">

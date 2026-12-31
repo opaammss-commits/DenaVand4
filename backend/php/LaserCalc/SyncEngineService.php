@@ -393,7 +393,7 @@ final class SyncEngineService
      * NEVER modifies payment_status, refund_status, or paid amounts.
      *
      * @param array<string, mixed> $payload
-     * @param callable(string, string, ?int, ?string): bool|null $applyOrderProductionStatus
+     * @param callable(string, string, ?int, ?string, int, ?string): bool|null $applyOrderProductionStatus
      * @return array<string, mixed>
      */
     public function submitProductionUpdate(
@@ -569,6 +569,56 @@ final class SyncEngineService
             'onlineSales' => $onlineSales,
             'estimatedGrossProfitToman' => $confirmedRevenue !== null ? ($confirmedRevenue - $totalWorkshopCost) : null,
         ];
+    }
+
+    public function listInventoryAdjustments(string $status='pending_review',int $limit=50): array
+    {
+        $allowed=['pending_review','applied','rejected','all'];if(!in_array($status,$allowed,true))$status='pending_review';$limit=max(1,min(100,$limit));
+        $where=$status==='all'?'':'WHERE a.applied_status=?';
+        $q=$this->pdo->prepare("SELECT a.*,d.device_name FROM integration_inventory_adjustments a LEFT JOIN integration_devices d ON d.id=a.device_id $where ORDER BY a.server_received_at DESC,a.id DESC LIMIT ?");
+        $params=[];if($status!=='all')$params[]=$status;foreach($params as $i=>$v)$q->bindValue($i+1,$v);$q->bindValue(count($params)+1,$limit,PDO::PARAM_INT);$q->execute();
+        return array_map(static fn($r)=>['id'=>(int)$r['id'],'operationId'=>$r['operation_id'],'deviceId'=>(int)$r['device_id'],'deviceName'=>$r['device_name'],'entityKind'=>$r['entity_kind'],'entityRef'=>$r['entity_ref'],'quantityDelta'=>(float)$r['quantity_delta'],'unit'=>$r['unit'],'reason'=>$r['reason'],'status'=>$r['applied_status'],'previousQuantity'=>$r['previous_qty']!==null?(float)$r['previous_qty']:null,'resultingQuantity'=>$r['resulting_qty']!==null?(float)$r['resulting_qty']:null,'createdAt'=>$r['server_received_at'],'appliedAt'=>$r['applied_at']],$q->fetchAll(PDO::FETCH_ASSOC)?:[]);
+    }
+
+    public function reviewInventoryAdjustment(int $adjustmentId,string $decision,int $actorUserId,?string $ip,?string $note=null): array
+    {
+        if(!in_array($decision,['apply','reject'],true))throw new InvalidArgumentException('تصمیم بررسی موجودی معتبر نیست.');
+        $this->pdo->beginTransaction();
+        try{
+            $q=$this->pdo->prepare('SELECT * FROM integration_inventory_adjustments WHERE id=? FOR UPDATE');$q->execute([$adjustmentId]);$row=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$row)throw new RuntimeException('درخواست تغییر موجودی یافت نشد.',404);
+            if($row['applied_status']!=='pending_review')throw new RuntimeException('این درخواست قبلاً بررسی شده است.',409);
+            $previous=null;$resulting=null;
+            if($decision==='apply'){
+                if($row['entity_kind']!=='product')throw new RuntimeException('موجودی متریال هنوز در پایگاه‌داده فروشگاه تعریف نشده و قابل اعمال خودکار نیست.',409);
+                $delta=(float)$row['quantity_delta'];if(floor($delta)!==$delta)throw new InvalidArgumentException('تغییر موجودی محصول باید عدد صحیح باشد.');
+                $product=$this->pdo->prepare('SELECT stock FROM products WHERE id=? AND is_active=1 AND deleted_at IS NULL FOR UPDATE');$product->execute([(string)$row['entity_ref']]);$stock=$product->fetchColumn();
+                if($stock===false)throw new RuntimeException('محصول مربوط به تغییر موجودی یافت نشد.',404);
+                $previous=(int)$stock;$resulting=$previous+(int)$delta;if($resulting<0||$resulting>4294967295)throw new RuntimeException('موجودی جدید خارج از محدوده مجاز است.',409);
+                $this->pdo->prepare('UPDATE products SET stock=?,version=version+1 WHERE id=?')->execute([$resulting,(string)$row['entity_ref']]);
+            }
+            $status=$decision==='apply'?'applied':'rejected';
+            $this->pdo->prepare('UPDATE integration_inventory_adjustments SET applied_status=?,previous_qty=?,resulting_qty=?,applied_by_user_id=?,applied_at=UTC_TIMESTAMP() WHERE id=?')->execute([$status,$previous,$resulting,$actorUserId,$adjustmentId]);
+            $this->audit->logAudit('lasercalc.inventory_adjustment_reviewed','درخواست تغییر موجودی کارگاه بررسی شد.','info','success','admin',$actorUserId,null,(string)$row['entity_kind'],(string)$row['entity_ref'],$ip,null,['adjustmentId'=>$adjustmentId,'decision'=>$decision,'previous'=>$previous,'resulting'=>$resulting,'note'=>SecurityHelper::safeTruncate((string)$note,250)]);
+            $this->pdo->commit();return ['id'=>$adjustmentId,'status'=>$status,'previousQuantity'=>$previous,'resultingQuantity'=>$resulting];
+        }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+
+    public function listCostProposals(string $status='pending',int $limit=50): array
+    {
+        $allowed=['pending','reviewed','archived','all'];if(!in_array($status,$allowed,true))$status='pending';$limit=max(1,min(100,$limit));
+        $where=$status==='all'?'':'WHERE cp.review_status=?';
+        $q=$this->pdo->prepare("SELECT cp.*,p.title product_title,d.device_name FROM integration_product_cost_proposals cp LEFT JOIN products p ON p.id=cp.product_id LEFT JOIN integration_devices d ON d.id=cp.device_id $where ORDER BY cp.created_at DESC,cp.id DESC LIMIT ?");
+        if($status!=='all')$q->bindValue(1,$status);$q->bindValue($status==='all'?1:2,$limit,PDO::PARAM_INT);$q->execute();
+        return array_map(static fn($r)=>['id'=>(int)$r['id'],'operationId'=>$r['operation_id'],'deviceId'=>(int)$r['device_id'],'deviceName'=>$r['device_name'],'productId'=>$r['product_id'],'productTitle'=>$r['product_title'],'productionCostToman'=>$r['production_cost_toman']!==null?(int)$r['production_cost_toman']:null,'materialCostToman'=>$r['material_cost_toman']!==null?(int)$r['material_cost_toman']:null,'laborCostToman'=>$r['labor_cost_toman']!==null?(int)$r['labor_cost_toman']:null,'suggestedPriceToman'=>$r['suggested_price_toman']!==null?(int)$r['suggested_price_toman']:null,'specs'=>json_decode((string)($r['specs_json']??'{}'),true)?:[],'notes'=>$r['notes'],'status'=>$r['review_status'],'createdAt'=>$r['created_at'],'reviewedAt'=>$r['reviewed_at']],$q->fetchAll(PDO::FETCH_ASSOC)?:[]);
+    }
+
+    public function reviewCostProposal(int $proposalId,string $decision,int $actorUserId,?string $ip,?string $note=null): void
+    {
+        if(!in_array($decision,['reviewed','archived'],true))throw new InvalidArgumentException('تصمیم بررسی پیشنهاد هزینه معتبر نیست.');
+        $q=$this->pdo->prepare("UPDATE integration_product_cost_proposals SET review_status=?,reviewed_by_user_id=?,reviewed_at=UTC_TIMESTAMP() WHERE id=? AND review_status='pending'");$q->execute([$decision,$actorUserId,$proposalId]);
+        if($q->rowCount()!==1)throw new RuntimeException('پیشنهاد هزینه یافت نشد یا قبلاً بررسی شده است.',409);
+        $this->audit->logAudit('lasercalc.cost_proposal_reviewed','پیشنهاد هزینه تولید LaserCalc بررسی شد؛ قیمت فروش دِناوند تغییر نکرد.','info','success','user',$actorUserId,null,'cost_proposal',(string)$proposalId,$ip,null,['decision'=>$decision,'note'=>SecurityHelper::safeTruncate((string)$note,250)]);
     }
 
     /**

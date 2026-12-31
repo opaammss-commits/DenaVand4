@@ -155,7 +155,7 @@ final class LaserCalcApiController
 
     /**
      * POST /api/v1/lasercalc/orders/production-status
-     * @param callable(string, string, ?int, ?string): bool|null $applyOrderProductionStatus
+     * @param callable(string, string, ?int, ?string, int, ?string): bool|null $applyOrderProductionStatus
      */
     public function updateProductionStatus(?callable $applyOrderProductionStatus = null): void
     {

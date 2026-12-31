@@ -8,6 +8,7 @@
  */
 
 import { ICONS } from './icons.js';
+import { getAuthSession } from './auth-client.js';
 import { escapeHTML, formatToman, showToast, toPersianDigits } from './utils.js';
 import {
   CONNECTION_STATE_META,
@@ -28,7 +29,11 @@ import {
   saveLaserCalcSettings,
   setLaserCalcSyncPaused,
   triggerLaserCalcSync,
-  updateLaserCalcDeviceStatus
+  updateLaserCalcDeviceStatus,
+  fetchLaserCalcInventoryAdjustments,
+  reviewLaserCalcInventoryAdjustment,
+  fetchLaserCalcCostProposals,
+  reviewLaserCalcCostProposal
 } from './lasercalc-client.js';
 
 const DEVICE_STATUS_META = {
@@ -84,7 +89,9 @@ export function renderLaserCalcAdminSection(el, { openAdminModal, closeAdminModa
     financials: null,
     logs: { items: [], total: 0, page: 1, perPage: 25 },
     logFilters: { q: '', result: '', severity: '', eventType: '' },
-    savingSettings: false
+    savingSettings: false,
+    inventoryAdjustments: [],
+    costProposals: []
   };
 
   async function loadTabData(tab = state.tab) {
@@ -121,6 +128,12 @@ export function renderLaserCalcAdminSection(el, { openAdminModal, closeAdminModa
       if (jRes.ok) state.jobs = Array.isArray(jRes.data?.items) ? jRes.data.items : [];
       if (cRes.ok) state.conflicts = Array.isArray(cRes.data?.conflicts) ? cRes.data.conflicts : [];
       if (fRes.ok) state.financials = fRes.data;
+    } else if (tab === 'inventory') {
+      res = await fetchLaserCalcInventoryAdjustments('pending_review');
+      if (res.ok) state.inventoryAdjustments = Array.isArray(res.data?.items) ? res.data.items : [];
+    } else if (tab === 'costs') {
+      res = await fetchLaserCalcCostProposals('pending');
+      if (res.ok) state.costProposals = Array.isArray(res.data?.items) ? res.data.items : [];
     } else if (tab === 'logs') {
       res = await fetchLaserCalcLogs({
         page: state.logs.page,
@@ -464,6 +477,43 @@ export function renderLaserCalcAdminSection(el, { openAdminModal, closeAdminModa
         </div>` : ''}`;
   }
 
+  function renderInventoryTab() {
+    const owner = getAuthSession().user?.role === 'owner';
+    return `
+      <div class="panel">
+        <div class="dm-panel-head"><div><h3>درخواست‌های تغییر موجودی</h3><p class="text-muted pg-subtext">تمام تغییرات ورودی از LaserCalc ابتدا در وضعیت بررسی باقی می‌مانند؛ هیچ تغییر موجودی بدون تأیید مدیر اعمال نمی‌شود.</p></div><button type="button" class="btn btn-secondary btn-sm" id="lc-inventory-refresh">بروزرسانی</button></div>
+        ${state.inventoryAdjustments.length ? `
+          <div class="table-wrap"><table class="table"><thead><tr><th>موجودیت</th><th>مقدار تغییر</th><th>دلیل</th><th>دستگاه</th><th>زمان</th><th>عملیات</th></tr></thead><tbody>
+          ${state.inventoryAdjustments.map((a)=>`<tr>
+            <td><strong>${escapeHTML(a.entityRef)}</strong><small class="text-muted" style="display:block;">${a.entityKind==='product'?'محصول':'متریال'}</small></td>
+            <td class="tabular">${a.quantityDelta>0?'+':''}${toPersianDigits(a.quantityDelta)} ${escapeHTML(a.unit)}</td>
+            <td>${escapeHTML(a.reason)}</td><td>${escapeHTML(a.deviceName||String(a.deviceId))}</td><td class="tabular">${escapeHTML(fmtDate(a.createdAt))}</td>
+            <td>${owner?`<div style="display:flex;gap:.35rem;flex-wrap:wrap;">${a.entityKind==='product'?`<button type="button" class="btn btn-primary btn-sm" data-lc-inventory-review="${a.id}:apply">اعمال</button>`:''}<button type="button" class="btn btn-secondary btn-sm" data-lc-inventory-review="${a.id}:reject">رد</button></div>`:'فقط مشاهده'}</td>
+          </tr>`).join('')}</tbody></table></div>
+        ` : '<div class="lc-empty">درخواست معلقی برای تغییر موجودی وجود ندارد.</div>'}
+      </div>`;
+  }
+
+  function renderCostProposalsTab() {
+    const owner = getAuthSession().user?.role === 'owner';
+    return `
+      <div class="panel">
+        <div class="dm-panel-head"><div><h3>پیشنهادهای هزینه تولید</h3><p class="text-muted pg-subtext">پیشنهادهای هزینه فقط برای بازبینی ثبت می‌شوند؛ هیچ‌کدام قیمت فروش DENAVAND را تغییر نمی‌دهند.</p></div><button type="button" class="btn btn-secondary btn-sm" id="lc-costs-refresh">بروزرسانی</button></div>
+        ${state.costProposals.length ? `
+          <div class="table-wrap"><table class="table"><thead><tr><th>محصول</th><th>هزینه تولید</th><th>هزینه متریال</th><th>دستمزد</th><th>قیمت پیشنهادی</th><th>دستگاه / زمان</th><th>عملیات</th></tr></thead><tbody>
+          ${state.costProposals.map((p)=>`<tr>
+            <td><strong>${escapeHTML(p.productTitle||p.productId)}</strong><small class="text-muted" style="display:block;">${escapeHTML(p.productId)}</small></td>
+            <td class="tabular">${p.productionCostToman===null?'—':formatToman(p.productionCostToman)}</td>
+            <td class="tabular">${p.materialCostToman===null?'—':formatToman(p.materialCostToman)}</td>
+            <td class="tabular">${p.laborCostToman===null?'—':formatToman(p.laborCostToman)}</td>
+            <td class="tabular">${p.suggestedPriceToman===null?'—':formatToman(p.suggestedPriceToman)}</td>
+            <td>${escapeHTML(p.deviceName||String(p.deviceId))}<small class="text-muted" style="display:block;">${escapeHTML(fmtDate(p.createdAt))}</small></td>
+            <td>${owner?`<div style="display:flex;gap:.35rem;"><button type="button" class="btn btn-primary btn-sm" data-lc-cost-review="${p.id}:reviewed">بررسی شد</button><button type="button" class="btn btn-secondary btn-sm" data-lc-cost-review="${p.id}:archived">بایگانی</button></div>`:'فقط مشاهده'}</td>
+          </tr>`).join('')}</tbody></table></div>
+        ` : '<div class="lc-empty">پیشنهاد هزینه معلقی برای بررسی وجود ندارد.</div>'}
+      </div>`;
+  }
+
   function renderLogsTab() {
     const totalPages = Math.max(1, Math.ceil(state.logs.total / state.logs.perPage));
     return `
@@ -574,8 +624,12 @@ export function renderLaserCalcAdminSection(el, { openAdminModal, closeAdminModa
         ? renderDevicesTab()
         : state.tab === 'sync'
           ? renderSyncTab()
-          : state.tab === 'logs'
-            ? renderLogsTab()
+          : state.tab === 'inventory'
+          ? renderInventoryTab()
+          : state.tab === 'costs'
+            ? renderCostProposalsTab()
+            : state.tab === 'logs'
+              ? renderLogsTab()
             : state.tab === 'config'
               ? renderConfigTab()
               : renderDashboardTab();
@@ -596,6 +650,8 @@ export function renderLaserCalcAdminSection(el, { openAdminModal, closeAdminModa
           <button type="button" class="dm-tab ${state.tab === 'dashboard' ? 'active' : ''}" data-lc-tab="dashboard">${ICONS.grid}<span>داشبورد اتصال</span></button>
           <button type="button" class="dm-tab ${state.tab === 'devices' ? 'active' : ''}" data-lc-tab="devices">${ICONS.monitor}<span>مدیریت دستگاه‌ها</span></button>
           <button type="button" class="dm-tab ${state.tab === 'sync' ? 'active' : ''}" data-lc-tab="sync">${ICONS.refresh}<span>تنظیمات همگام‌سازی</span></button>
+          <button type="button" class="dm-tab ${state.tab === 'inventory' ? 'active' : ''}" data-lc-tab="inventory"><span>بررسی موجودی</span></button>
+          <button type="button" class="dm-tab ${state.tab === 'costs' ? 'active' : ''}" data-lc-tab="costs"><span>هزینه‌های تولید</span></button>
           <button type="button" class="dm-tab ${state.tab === 'logs' ? 'active' : ''}" data-lc-tab="logs">${ICONS.fileText}<span>گزارش فعالیت‌ها</span></button>
           <button type="button" class="dm-tab ${state.tab === 'config' ? 'active' : ''}" data-lc-tab="config">${ICONS.settings}<span>پیکربندی</span></button>
         </div>
@@ -700,6 +756,23 @@ export function renderLaserCalcAdminSection(el, { openAdminModal, closeAdminModa
         });
       })
     );
+
+    el.querySelector('#lc-inventory-refresh')?.addEventListener('click', () => loadTabData('inventory'));
+    el.querySelectorAll('[data-lc-inventory-review]').forEach((button) => button.addEventListener('click', async () => {
+      const [id, decision] = button.dataset.lcInventoryReview.split(':');
+      button.disabled = true;
+      const res = await reviewLaserCalcInventoryAdjustment(Number(id), decision);
+      showToast(res.ok ? (decision === 'apply' ? 'تغییر موجودی محصول اعمال شد.' : 'درخواست تغییر موجودی رد شد.') : res.message, res.ok ? 'success' : 'error');
+      if (res.ok) loadTabData('inventory'); else button.disabled = false;
+    }));
+    el.querySelector('#lc-costs-refresh')?.addEventListener('click', () => loadTabData('costs'));
+    el.querySelectorAll('[data-lc-cost-review]').forEach((button) => button.addEventListener('click', async () => {
+      const [id, decision] = button.dataset.lcCostReview.split(':');
+      button.disabled = true;
+      const res = await reviewLaserCalcCostProposal(Number(id), decision);
+      showToast(res.ok ? 'پیشنهاد هزینه بررسی و ثبت شد؛ قیمت فروش تغییر نکرد.' : res.message, res.ok ? 'success' : 'error');
+      if (res.ok) loadTabData('costs'); else button.disabled = false;
+    }));
 
     // Sync controls
     el.querySelector('#lc-sync-now')?.addEventListener('click', async () => {

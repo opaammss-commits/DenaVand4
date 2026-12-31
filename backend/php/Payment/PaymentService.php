@@ -374,52 +374,136 @@ final class PaymentService
             : $this->fetchDefaultEnabledGateway();
 
         if (!$gateway || !(bool) $gateway['is_enabled']) {
-            return [
-                'ok' => false,
-                'code' => 'NO_ACTIVE_GATEWAY',
-                'message' => 'در حال حاضر هیچ درگاه پرداخت فعالی پیکربندی نشده است.',
-            ];
+            return ['ok' => false, 'code' => 'NO_ACTIVE_GATEWAY', 'message' => 'در حال حاضر هیچ درگاه پرداخت فعالی پیکربندی نشده است.'];
         }
 
         $adapter = $this->registry->get((string) $gateway['provider_key']);
         $credentials = $this->vault->decrypt($gateway['credentials_encrypted']);
         $validation = $adapter->validateCredentials($credentials, (string) $gateway['environment']);
         if (!$validation['ok']) {
-            return [
-                'ok' => false,
-                'code' => 'GATEWAY_UNCONFIGURED',
-                'message' => 'تنظیمات درگاه پرداخت فعال هنوز کامل نیست.',
-            ];
+            return ['ok' => false, 'code' => 'GATEWAY_UNCONFIGURED', 'message' => 'تنظیمات درگاه پرداخت فعال هنوز کامل نیست.'];
         }
 
-        $amountToman = max(0, (int) $serverOrder['amountToman']);
-        $amountIrr = $amountToman * 10; // Iranian PSPs (Shaparak) operate in Rials (IRR).
-        $orderId = (string) $serverOrder['orderId'];
-        $idempotencyKey = (string) $serverOrder['idempotencyKey'];
+        $amountToman = (int) ($serverOrder['amountToman'] ?? 0);
+        $amountIrr = $amountToman * 10;
+        $orderId = trim((string) ($serverOrder['orderId'] ?? ''));
+        // A payment attempt has its own key; the order key remains stable across retries.
+        $idempotencyKey = trim((string) ($serverOrder['paymentIdempotencyKey'] ?? $serverOrder['idempotencyKey'] ?? ''));
         $providerKey = (string) $gateway['provider_key'];
+        if ($amountToman < 1 || $orderId === '' || !preg_match('/^[A-Za-z0-9._:-]{16,128}$/', $idempotencyKey)) {
+            throw new InvalidArgumentException('شناسه سفارش، مبلغ یا کلید یکتای تلاش پرداخت معتبر نیست.');
+        }
 
+        $statusToken = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $callbackUrl = rtrim($this->appBaseUrl, '/') . '/api/payment/callback/' . rawurlencode($providerKey);
 
-        // Insert idempotent initiated transaction row first
-        $stmt = $this->pdo->prepare(
-            'INSERT INTO payment_transactions
-                (order_id, gateway_id, provider_key, idempotency_key, amount_toman, amount_irr, currency, status)
-             VALUES
-                (:order_id, :gateway_id, :provider_key, :idempotency_key, :amount_toman, :amount_irr, "IRR", "initiated")'
-        );
-        $stmt->execute([
-            ':order_id' => $orderId,
-            ':gateway_id' => (int) $gateway['id'],
-            ':provider_key' => $providerKey,
-            ':idempotency_key' => $idempotencyKey,
-            ':amount_toman' => $amountToman,
-            ':amount_irr' => $amountIrr,
-        ]);
-        $txId = (int) $this->pdo->lastInsertId();
+        // Serialize all payment attempts for one order, including attempts with different keys.
+        // The lock is released before network I/O; an initiated DB row then blocks duplicate charges.
+        $lockName = 'dnv_pay_' . substr(hash('sha256', $orderId), 0, 48);
+        $lockStmt = $this->pdo->prepare('SELECT GET_LOCK(?, 10)');
+        $lockStmt->execute([$lockName]);
+        if ((int) $lockStmt->fetchColumn() !== 1) {
+            throw new RuntimeException('درخواست پرداخت دیگری برای این سفارش در حال پردازش است؛ کمی بعد دوباره تلاش کنید.', 409);
+        }
+
+        $transactionId = 0;
+        try {
+            $this->pdo->beginTransaction();
+            try {
+                $orderStmt = $this->pdo->prepare('SELECT total_toman,status,payment_status,payment_gateway_id FROM orders WHERE id=? LIMIT 1');
+                $orderStmt->execute([$orderId]);
+                $order = $orderStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$order) throw new InvalidArgumentException('سفارش موردنظر برای پرداخت یافت نشد.');
+                if ((int) $order['total_toman'] !== $amountToman || (int) $order['payment_gateway_id'] !== (int) $gateway['id']) {
+                    throw new RuntimeException('مبلغ یا درگاه پرداخت با سفارش ثبت‌شده مطابقت ندارد.', 409);
+                }
+                if ($order['payment_status'] === 'paid' || $order['status'] !== 'pending_payment' || $order['payment_status'] !== 'pending') {
+                    $this->pdo->commit();
+                    return ['ok' => false, 'code' => $order['payment_status'] === 'paid' ? 'ORDER_ALREADY_PAID' : 'ORDER_NOT_PAYABLE', 'orderId' => $orderId, 'message' => 'این سفارش در وضعیت قابل پرداخت آنلاین نیست.'];
+                }
+
+                $existingStmt = $this->pdo->prepare('SELECT * FROM payment_transactions WHERE idempotency_key=? LIMIT 1');
+                $existingStmt->execute([$idempotencyKey]);
+                $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+                if ($existing) {
+                    if ((string) $existing['order_id'] !== $orderId || (int) $existing['amount_toman'] !== $amountToman || (int) $existing['gateway_id'] !== (int) $gateway['id']) {
+                        throw new RuntimeException('کلید تکرارپذیری قبلاً برای سفارش یا مبلغ دیگری استفاده شده است.', 409);
+                    }
+                    if ($existing['status'] === 'redirected' && $providerKey === 'zibal' && preg_match('/^[1-9][0-9]{0,19}$/', (string) $existing['authority'])) {
+                        $replayToken = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+                        $renew = $this->pdo->prepare('UPDATE payment_transactions SET status_token_hash=?,status_token_expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY) WHERE id=?');
+                        $renew->execute([hash('sha256', $replayToken), (int) $existing['id']]);
+                        $this->pdo->commit();
+                        return ['ok' => true, 'orderId' => $orderId, 'transactionId' => (int) $existing['id'], 'providerKey' => $providerKey, 'redirectUrl' => 'https://gateway.zibal.ir/start/' . rawurlencode((string) $existing['authority']), 'statusToken' => $replayToken];
+                    }
+                    if (in_array($existing['status'], ['initiated', 'verifying'], true)) {
+                        $pendingToken = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+                        $renew = $this->pdo->prepare('UPDATE payment_transactions SET status_token_hash=?,status_token_expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY) WHERE id=?');
+                        $renew->execute([hash('sha256', $pendingToken), (int) $existing['id']]);
+                        $this->pdo->commit();
+                        return ['ok' => false, 'pending' => true, 'status' => 'pending', 'statusToken' => $pendingToken, 'orderId' => $orderId, 'transactionId' => (int) $existing['id'], 'message' => 'نتیجه درخواست قبلی هنوز قطعی نیست؛ پرداخت جدیدی ایجاد نکنید.'];
+                    }
+                    $this->pdo->commit();
+                    return ['ok' => false, 'code' => $existing['status'] === 'paid' ? 'ORDER_ALREADY_PAID' : 'PAYMENT_ATTEMPT_EXISTS', 'orderId' => $orderId, 'transactionId' => (int) $existing['id'], 'message' => 'برای این کلید تلاش پرداخت قبلاً ثبت شده است.'];
+                }
+
+                // Any active transaction blocks a second charge, even when the retry has a new key.
+                $activeStmt = $this->pdo->prepare("SELECT * FROM payment_transactions WHERE order_id=? AND status IN ('initiated','redirected','verifying','paid','amount_mismatch') ORDER BY id DESC LIMIT 1");
+                $activeStmt->execute([$orderId]);
+                $active = $activeStmt->fetch(PDO::FETCH_ASSOC);
+                if ($active) {
+                    if ((int) $active['gateway_id'] !== (int) $gateway['id']) {
+                        $this->pdo->commit();
+                        return ['ok' => false, 'code' => 'ACTIVE_PAYMENT_GATEWAY_MISMATCH', 'message' => 'برای این سفارش یک تلاش پرداخت فعال با درگاه دیگری وجود دارد.'];
+                    }
+                    if ($active['status'] === 'redirected' && $providerKey === 'zibal' && preg_match('/^[1-9][0-9]{0,19}$/', (string) $active['authority'])) {
+                        $resumeToken = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+                        $renew = $this->pdo->prepare('UPDATE payment_transactions SET status_token_hash=?,status_token_expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY) WHERE id=?');
+                        $renew->execute([hash('sha256', $resumeToken), (int) $active['id']]);
+                        $this->pdo->commit();
+                        return ['ok' => true, 'orderId' => $orderId, 'transactionId' => (int) $active['id'], 'providerKey' => $providerKey, 'redirectUrl' => 'https://gateway.zibal.ir/start/' . rawurlencode((string) $active['authority']), 'statusToken' => $resumeToken];
+                    }
+                    if (in_array($active['status'], ['initiated', 'verifying'], true)) {
+                        $pendingToken = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+                        $renew = $this->pdo->prepare('UPDATE payment_transactions SET status_token_hash=?,status_token_expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY) WHERE id=?');
+                        $renew->execute([hash('sha256', $pendingToken), (int) $active['id']]);
+                        $this->pdo->commit();
+                        return ['ok' => false, 'pending' => true, 'status' => 'pending', 'statusToken' => $pendingToken, 'orderId' => $orderId, 'transactionId' => (int) $active['id'], 'message' => 'نتیجه درخواست قبلی هنوز قطعی نیست؛ پرداخت جدیدی ایجاد نکنید.'];
+                    }
+                    $this->pdo->commit();
+                    $code = $active['status'] === 'paid' ? 'ORDER_ALREADY_PAID' : ($active['status'] === 'amount_mismatch' ? 'PAYMENT_AMOUNT_MISMATCH' : 'PAYMENT_ATTEMPT_IN_PROGRESS');
+                    return ['ok' => false, 'code' => $code, 'orderId' => $orderId, 'transactionId' => (int) $active['id'], 'message' => $active['status'] === 'paid' ? 'این سفارش قبلاً پرداخت شده است.' : 'این سفارش یک تراکنش نیازمند بررسی دارد؛ از ایجاد پرداخت تکراری خودداری شد.'];
+                }
+
+                $stmt = $this->pdo->prepare(
+                    'INSERT INTO payment_transactions
+                        (order_id,gateway_id,provider_key,idempotency_key,status_token_hash,status_token_expires_at,amount_toman,amount_irr,currency,status)
+                     VALUES
+                        (:order_id,:gateway_id,:provider_key,:idempotency_key,:status_token_hash,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY),:amount_toman,:amount_irr,"IRR","initiated")'
+                );
+                $stmt->execute([
+                    ':order_id' => $orderId,
+                    ':gateway_id' => (int) $gateway['id'],
+                    ':provider_key' => $providerKey,
+                    ':idempotency_key' => $idempotencyKey,
+                    ':status_token_hash' => hash('sha256', $statusToken),
+                    ':amount_toman' => $amountToman,
+                    ':amount_irr' => $amountIrr,
+                ]);
+                $transactionId = (int) $this->pdo->lastInsertId();
+                $this->pdo->commit();
+            } catch (Throwable $e) {
+                if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+                throw $e;
+            }
+        } finally {
+            $release = $this->pdo->prepare('SELECT RELEASE_LOCK(?)');
+            $release->execute([$lockName]);
+        }
 
         $initRes = $adapter->initiatePayment([
             'orderId' => $orderId,
-            'transactionId' => $txId,
+            'transactionId' => $transactionId,
             'amountToman' => $amountToman,
             'amountIrr' => $amountIrr,
             'callbackUrl' => $callbackUrl,
@@ -429,23 +513,25 @@ final class PaymentService
         ], $credentials, (string) $gateway['environment']);
 
         if (empty($initRes['ok']) || empty($initRes['redirectUrl'])) {
-            $failStmt = $this->pdo->prepare(
-                'UPDATE payment_transactions SET status = "failed", gateway_status_code = :code WHERE id = :id'
-            );
+            $uncertain = !empty($initRes['uncertain']);
+            $failStmt = $this->pdo->prepare('UPDATE payment_transactions SET status=:status,gateway_status_code=:code WHERE id=:id');
             $failStmt->execute([
-                ':id' => $txId,
+                ':id' => $transactionId,
+                ':status' => $uncertain ? 'initiated' : 'failed',
                 ':code' => (string) ($initRes['gatewayStatusCode'] ?? 'INIT_FAILED'),
             ]);
             return [
                 'ok' => false,
+                'pending' => $uncertain,
+                'status' => $uncertain ? 'pending' : 'failed',
+                'statusToken' => $uncertain ? $statusToken : null,
                 'code' => (string) ($initRes['gatewayStatusCode'] ?? 'INIT_FAILED'),
                 'orderId' => $orderId,
-                'transactionId' => $txId,
+                'transactionId' => $transactionId,
                 'message' => (string) ($initRes['errorMessage'] ?? 'ایجاد نشست پرداخت در درگاه ناموفق بود.'),
             ];
         }
 
-        // Strict HTTPS + host allowlist check against provider metadata before returning redirect URL
         $redirectUrl = (string) $initRes['redirectUrl'];
         $allowedHosts = $adapter->getMetadata()['allowedRedirectHosts'] ?? [];
         if (!$this->isAllowedRedirectUrl($redirectUrl, $allowedHosts)) {
@@ -454,23 +540,24 @@ final class PaymentService
 
         $updStmt = $this->pdo->prepare(
             'UPDATE payment_transactions
-             SET status = "redirected",
-                 authority = :authority,
-                 gateway_status_code = :code
-             WHERE id = :id'
+             SET status="redirected",authority=:authority,gateway_status_code=:code
+             WHERE id=:id'
         );
         $updStmt->execute([
-            ':id' => $txId,
+            ':id' => $transactionId,
             ':authority' => isset($initRes['authority']) ? (string) $initRes['authority'] : null,
             ':code' => (string) ($initRes['gatewayStatusCode'] ?? 'OK'),
         ]);
+        $health = $this->pdo->prepare("UPDATE payment_gateways SET connection_status='connected',last_checked_at=UTC_TIMESTAMP(),last_error_message=NULL WHERE id=?");
+        $health->execute([(int) $gateway['id']]);
 
         return [
             'ok' => true,
             'orderId' => $orderId,
-            'transactionId' => $txId,
+            'transactionId' => $transactionId,
             'providerKey' => $providerKey,
             'redirectUrl' => $redirectUrl,
+            'statusToken' => $statusToken,
         ];
     }
 
@@ -557,7 +644,7 @@ final class PaymentService
             $verifyRes = $adapter->verifyCallback($tx, $callbackParams, $credentials, (string) $gateway['environment']);
 
             if (empty($verifyRes['verified'])) {
-                $failStatus = in_array(($verifyRes['status'] ?? ''), ['cancelled', 'failed', 'amount_mismatch'], true)
+                $failStatus = in_array(($verifyRes['status'] ?? ''), ['cancelled', 'failed', 'amount_mismatch', 'verifying'], true)
                     ? $verifyRes['status']
                     : 'failed';
                 $failStmt = $this->pdo->prepare(
@@ -652,6 +739,17 @@ final class PaymentService
             }
             throw $e;
         }
+    }
+
+    public function getPublicPaymentStatus(string $orderId,int $transactionId,string $statusToken): array
+    {
+        if($transactionId<1||strlen($statusToken)<40||strlen($statusToken)>128)throw new InvalidArgumentException('شناسه استعلام پرداخت معتبر نیست.');
+        $q=$this->pdo->prepare('SELECT t.status,t.reference_id,t.amount_toman,t.verified_at,t.status_token_hash,t.status_token_expires_at,o.payment_status FROM payment_transactions t JOIN orders o ON o.id=t.order_id WHERE t.id=? AND t.order_id=? LIMIT 1');
+        $q->execute([$transactionId,$orderId]);$row=$q->fetch(PDO::FETCH_ASSOC);
+        if(!$row||empty($row['status_token_hash'])||!hash_equals((string)$row['status_token_hash'],hash('sha256',$statusToken))||empty($row['status_token_expires_at'])||strtotime((string)$row['status_token_expires_at'].' UTC')<time())throw new InvalidArgumentException('مجوز استعلام وضعیت پرداخت معتبر نیست.');
+        $paid=$row['status']==='paid'&&$row['payment_status']==='paid';
+        $publicStatus=in_array((string)$row['status'],['initiated','redirected','verifying'],true)?'pending':(string)$row['status'];
+        return ['verifiedByServer'=>$paid,'status'=>$paid?'paid':$publicStatus,'orderId'=>$orderId,'referenceId'=>$paid?(string)($row['reference_id']??''):'','amountToman'=>(int)$row['amount_toman'],'paidAt'=>$paid?$row['verified_at']:null];
     }
 
     /**

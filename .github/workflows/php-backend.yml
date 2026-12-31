@@ -9,6 +9,8 @@ on:
       - "js/**"
       - "package.json"
       - "config.example.php"
+      - "docs/INSTALL-fa.md"
+      - "scripts/package-shared-hosting.sh"
       - ".github/workflows/php-backend.yml"
   pull_request:
     paths:
@@ -17,6 +19,8 @@ on:
       - "js/**"
       - "package.json"
       - "config.example.php"
+      - "docs/INSTALL-fa.md"
+      - "scripts/package-shared-hosting.sh"
       - ".github/workflows/php-backend.yml"
 
 permissions:
@@ -76,6 +80,12 @@ jobs:
           node --check js/storage.js
           node --check js/catalog-client.js
           node --check js/orders-client.js
+          node --check js/discount-client.js
+          node --check js/account-page.js
+          node --check js/checkout-page.js
+          node --check js/payment-client.js
+          node --check js/lasercalc-client.js
+          node --check js/lasercalc-admin.js
       - name: Install frontend dependencies and build
         run: npm install --no-package-lock --no-audit --no-fund && npm run build
       - name: Run pure authentication validation tests
@@ -98,9 +108,90 @@ jobs:
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/001_payment_gateways.sql
       - name: Apply order and discount schema
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/006_orders_discounts.sql
+      - name: Apply payment status token schema
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/008_payment_status_tokens.sql
       - name: Run MySQL order and discount integration tests
         run: php backend/php/tests/orders-mysql-integration.php
       - name: Apply customer account schema
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/007_customer_accounts.sql
       - name: Run MySQL customer account integration tests
         run: php backend/php/tests/customer-account-mysql-integration.php
+      - name: Run payment adapter validation tests
+        run: php backend/php/tests/payment-adapter-validation.php
+      - name: Run LaserCalc provider integration tests
+        run: php backend/php/tests/lasercalc-provider-mysql-integration.php
+
+  release-package:
+    needs: php-lint-and-auth-tests
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: denavand_release_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-start-period=30s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_mysql, mbstring
+          coverage: none
+      - name: Build storefront
+        run: npm install --no-package-lock --no-audit --no-fund && npm run build
+      - name: Assemble shared-hosting package
+        run: bash scripts/package-shared-hosting.sh
+      - name: Lint packaged API front controller
+        run: php -l release/stage/public_html/api/index.php
+      - name: Validate combined fresh-install database
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_release_test < release/database.sql
+      - name: Smoke-test packaged PHP API front controller against MySQL
+        env:
+          DENAVAND_CONFIG_FILE: /tmp/denavand-ci-config.php
+        run: |
+          cat > /tmp/denavand-ci-config.php <<'PHP'
+          <?php
+          return [
+            'app' => ['environment' => 'test', 'base_url' => 'https://example.test', 'timezone' => 'UTC'],
+            'database' => ['host' => '127.0.0.1', 'name' => 'denavand_release_test', 'user' => 'root', 'password' => 'root', 'charset' => 'utf8mb4'],
+            'security' => [
+              'app_key' => base64_encode(random_bytes(32)),
+              'payment_encryption_key' => base64_encode(random_bytes(32)),
+              'lasercalc_token_pepper' => base64_encode(random_bytes(32)),
+              'session_ttl_seconds' => 3600,
+              'admin_2fa_ttl_seconds' => 300,
+            ],
+            'storage' => ['lasercalc_dir' => sys_get_temp_dir() . '/denavand-lc-ci'],
+            'media' => ['product_upload_dir' => sys_get_temp_dir() . '/denavand-media-ci', 'product_public_path' => '/uploads/products'],
+            'sms' => ['provider' => 'disabled', 'enabled' => false, 'api_url' => '', 'api_key' => '', 'sender' => ''],
+          ];
+          PHP
+          php -S 127.0.0.1:18765 -t release/stage/public_html release/stage/public_html/api/index.php >/tmp/denavand-api.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:18765/api/health >/tmp/denavand-health.json; then break; fi
+            sleep 1
+          done
+          php -r '$r=json_decode(file_get_contents("/tmp/denavand-health.json"),true); if (!is_array($r) || ($r["ok"]??false)!==true || ($r["database"]??"")!=="connected") { fwrite(STDERR, file_get_contents("/tmp/denavand-api.log")); exit(1); }'
+      - name: Upload final hosting deliverables
+        uses: actions/upload-artifact@v4
+        with:
+          name: denavand-shared-hosting-deliverables
+          path: |
+            release/public_html.zip
+            release/database.sql
+          if-no-files-found: error
+          retention-days: 14

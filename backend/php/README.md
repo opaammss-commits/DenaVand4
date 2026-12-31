@@ -12,15 +12,10 @@ Generate a 32-byte random key and place it **only** in your server environment (
 php -r "echo base64_encode(random_bytes(32)) . PHP_EOL;"
 ```
 
-Set it as `DENAVAND_PAYMENT_ENCRYPTION_KEY` (placeholder added to `/.env.example`).
+Set `security.payment_encryption_key` in the private `config.php` (a separate random key from `security.app_key`), or set `DENAVAND_PAYMENT_ENCRYPTION_KEY` in the server environment. A placeholder is included in `config.example.php` and `/.env.example`.
 
-## 3. Wire Existing Router & RBAC
-Instantiate `PaymentGatewayRegistry`, `CredentialVault`, `PaymentService`, and `PaymentController` inside your existing PHP bootstrap, passing:
-- Existing `PDO` connection
-- Existing admin RBAC guard callable (`payment_gateways.manage` permission)
-- Existing CSRF / Same-Origin verification callable
-- Server-side `$createPendingOrder` callable (MUST recompute prices/discounts/shipping strictly from MySQL)
-- Server-side `$markOrderPaid` callable (runs atomically inside `verifyCallback()` transaction)
+## 3. Central Router & RBAC
+The central `backend/php/bootstrap.php` now wires `PaymentGatewayRegistry`, `CredentialVault`, `PaymentService`, and `PaymentController` when `DENAVAND_PAYMENT_ENCRYPTION_KEY` is configured. The payment initiation callback creates its pending order through `OrderRepository` (MySQL-authoritative price, discount, stock and shipping calculation); the callback settlement hook marks the order paid inside the same PDO transaction as payment verification. Gateway administration requires owner RBAC and same-origin checks.
 
 ### Endpoints
 - `GET /api/admin/payment-gateways`
@@ -31,14 +26,10 @@ Instantiate `PaymentGatewayRegistry`, `CredentialVault`, `PaymentService`, and `
 - `GET /api/checkout/payment-methods`
 - `POST /api/checkout/payment`
 - `GET /api/payment/callback/{provider}`
-- `GET /api/checkout/payment-status` (implement read-only lookup returning `verifiedByServer`, `status`, `orderId`, `referenceId`, `amountToman`, `paidAt` scoped to the authenticated customer or signed checkout token)
+- `GET /api/checkout/payment-status` — read-only lookup using a short-lived opaque bearer token; only a SHA-256 hash is stored in MySQL. The token is kept in `sessionStorage`, not LocalStorage.
 
-## 4. Adding a Real Iranian PSP Integration
-1. Open the target adapter in `/backend/php/Payment/Adapters/` (or create a new class implementing `PaymentGatewayInterface`).
-2. Implement `initiatePayment()`, `verifyCallback()`, and (if supported) `testConnection()` using the provider's official HTTPS API via cURL/Guzzle.
-3. Verify the returned `amount` matches `$transaction['amount_irr']` and return the official `referenceId`.
-4. Set `supportsConnectionTest => true` in `getMetadata()` once real testing works.
-5. Register any brand-new adapter inside `PaymentGatewayRegistry.php` — no admin UI redesign is required.
+## 4. Zibal Integration
+`ZibalAdapter` now implements the JSON HTTPS request (`/v1/request`), payment redirect (`/start/{trackId}`) and server-to-server verification (`/v1/verify`). It sends and verifies amounts in Rials, checks the stored track ID, requires result `100`, and returns the gateway reference and verified amount for a second exact amount check in `PaymentService`. Browser callback flags are never treated as proof. The Zibal adapter deliberately reports connection testing as unsupported because a safe merchant-authentication probe would require creating a payment; the first successful real payment-initiation response marks the gateway connected. Do not claim live payment testing: no merchant credentials or real payment were supplied or used.
 
 
 ## 5. Core Backend Bootstrap
@@ -113,6 +104,23 @@ Customer account endpoints are mounted after migration `007_customer_accounts.sq
 - `GET /api/account/profile` and `PUT /api/account/profile` — authenticated customer profile.
 - `GET /api/account/addresses`, `POST /api/account/addresses`, `PUT /api/account/addresses/{id}`, `DELETE /api/account/addresses/{id}` — owner-scoped address book with one default address per account.
 
-**Important boundary:** this stage adds the database-backed API and service layer. The existing storefront checkout and admin order/discount screens are not yet switched to these endpoints; that is a separate frontend integration stage. Online gateway initiation/callback routing is also not yet wired into the central router, and Zibal remains a stub adapter. No order is considered paid until the payment service verifies it server-to-server. Real payment testing remains prohibited without explicit approval.
+**Current integration boundary:** storefront checkout now submits orders through the PHP/MySQL API; admin orders, customers, checkout settings and advanced discount campaign/settings screens use the protected server endpoints. The customer account page uses server authentication, persistent profile/address data and authenticated order history. Online gateway initiation, callback settlement and token-protected status polling are wired. The Zibal adapter is implemented, but live merchant credentials and an end-to-end payment have not been tested. No order is considered paid until the payment service verifies it server-to-server or an owner completes the configured manual-transfer review. Real payment testing remains prohibited without explicit approval.
 
-The checkout settings row is intentionally unconfigured after migration. The owner must enter actual shipping charges and any manual-transfer details; no demo defaults are treated as production values.
+Payment result polling requires migration `008_payment_status_tokens.sql`. The payment credential vault requires a separate base64-encoded 32-byte `security.payment_encryption_key` in private `config.php` (or `DENAVAND_PAYMENT_ENCRYPTION_KEY` in the server environment). The checkout settings row is intentionally unconfigured after migration. The owner must enter actual shipping charges and any manual-transfer details; no demo defaults are treated as production values.
+
+
+## 9. LaserCalc Integration
+
+The central router now wires the existing LaserCalc device API and admin controller after migration `004_lasercalc_integration.sql`.
+
+Required private configuration:
+- `security.lasercalc_token_pepper`: base64-encoded random value of at least 32 bytes, separate from the application and payment keys.
+- `storage.lasercalc_dir`: writable absolute directory outside `public_html`; uploaded DXF/PDF/image files are never stored in a public path.
+
+The admin routes live under `/api/v1/admin/integrations/lasercalc/*`; desktop routes live under `/api/v1/lasercalc/*`. Admin reads require an SMS-verified admin session and `lasercalc.view`; mutations require owner-level permission and same-origin checks. Desktop requests use paired device bearer tokens, rotating refresh tokens, timestamp/nonce replay protection and device revocation.
+
+The MySQL providers use keyset cursors. Product feeds deliberately omit DENAVAND sale prices. Order feeds include only paid production-eligible orders and omit sale amounts and street addresses. Customer feeds are minimized to name, city, province and shipping phone; credentials, OTPs, sessions and email are never exposed.
+
+Production status updates can only advance paid orders through the configured production transitions; LaserCalc cannot set payment/refund fields. Inventory adjustments are staged for owner review; approved product adjustments update stock transactionally. Material adjustments remain review-only until a first-class material inventory table exists. Cost proposals can be reviewed or archived but never change the DENAVAND selling price. Financial summaries take confirmed revenue from paid DENAVAND orders and workshop expenses from the LaserCalc ledger.
+
+The website admin panel now exposes device/sync/log/settings screens plus inventory-adjustment and cost-proposal review screens. Live device pairing, file transfer and two-way sync still require deployment configuration and an actual LaserCalc desktop device; they have not been claimed as live-tested.

@@ -242,6 +242,32 @@ final class LaserCalcAdminController
     }
 
     /** GET /api/v1/admin/integrations/lasercalc/financials */
+    public function listInventoryAdjustments(callable $requireAdminPermission): void
+    {
+        try{$requireAdminPermission('lasercalc.view');$status=(string)($_GET['status']??'pending_review');$limit=max(1,min(100,(int)($_GET['limit']??50)));$this->sendJson(200,['ok'=>true,'items'=>$this->sync->listInventoryAdjustments($status,$limit)]);}
+        catch(Throwable $e){$this->sendException($e);}
+    }
+
+    public function reviewInventoryAdjustment(int $id,callable $requireAdminPermission,callable $verifyCsrfOrigin): void
+    {
+        $verifyCsrfOrigin();$actor=$requireAdminPermission('lasercalc.inventory.review');
+        try{$body=$this->readJsonBody();$result=$this->sync->reviewInventoryAdjustment($id,(string)($body['decision']??''),(int)$actor['userId'],$actor['ip']??null,(string)($body['note']??''));$this->sendJson(200,['ok'=>true,'adjustment'=>$result]);}
+        catch(Throwable $e){$this->sendException($e);}
+    }
+
+    public function listCostProposals(callable $requireAdminPermission): void
+    {
+        try{$requireAdminPermission('lasercalc.view');$status=(string)($_GET['status']??'pending');$limit=max(1,min(100,(int)($_GET['limit']??50)));$this->sendJson(200,['ok'=>true,'items'=>$this->sync->listCostProposals($status,$limit)]);}
+        catch(Throwable $e){$this->sendException($e);}
+    }
+
+    public function reviewCostProposal(int $id,callable $requireAdminPermission,callable $verifyCsrfOrigin): void
+    {
+        $verifyCsrfOrigin();$actor=$requireAdminPermission('lasercalc.costs.review');
+        try{$body=$this->readJsonBody();$this->sync->reviewCostProposal($id,(string)($body['decision']??''),(int)$actor['userId'],$actor['ip']??null,(string)($body['note']??''));$this->sendJson(200,['ok'=>true]);}
+        catch(Throwable $e){$this->sendException($e);}
+    }
+
     public function financialSummary(callable $requireAdminPermission, ?callable $denavandSalesProvider = null): void
     {
         $requireAdminPermission('lasercalc.financial.view');
@@ -250,6 +276,13 @@ final class LaserCalcAdminController
         } catch (Throwable) {
             $this->sendJson(500, ['ok' => false, 'message' => 'خطا در دریافت گزارش مالی یکپارچه.']);
         }
+    }
+
+    private function sendException(Throwable $e): void
+    {
+        $code=(int)$e->getCode();if($e instanceof InvalidArgumentException)$code=422;
+        if(!in_array($code,[400,401,403,404,409,422],true))$code=500;
+        $this->sendJson($code,['ok'=>false,'message'=>$code>=500?'خطای داخلی در پردازش درخواست LaserCalc.':$e->getMessage()]);
     }
 
     /** @return array<string, mixed> */

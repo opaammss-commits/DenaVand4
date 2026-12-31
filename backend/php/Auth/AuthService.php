@@ -69,7 +69,7 @@ final class AuthService
             throw new RuntimeException('شماره موبایل یا رمز عبور صحیح نیست.', 401);
         }
         if (in_array((string) $user['role'], self::ADMIN_ROLES, true)) {
-            $this->requestOtp($mobile, 'admin_login', $ip, (int) $user['id']);
+            $this->requestOtp($mobile, 'admin_login', $ip, (int) $user['id'], true);
             $this->audit((int) $user['id'], 'admin_sms_challenge_issued', $ip);
             return ['requiresSmsOtp' => true, 'mobile' => $mobile];
         }
@@ -101,9 +101,13 @@ final class AuthService
         }
     }
 
-    public function requestOtp(string $mobile, string $purpose, ?string $ip, ?int $userId = null): void
+    public function requestOtp(string $mobile, string $purpose, ?string $ip, ?int $userId = null, bool $passwordVerified = false): void
     {
         $mobile = self::normalizeMobile($mobile);
+        // Admin OTPs may only be issued as the second step of a successful password login.
+        if ($purpose === 'admin_login' && !$passwordVerified) {
+            throw new RuntimeException('ورود مدیر ابتدا به تأیید رمز عبور نیاز دارد.', 403);
+        }
         if (!in_array($purpose, ['register', 'password_reset', 'admin_login'], true)) {
             throw new RuntimeException('درخواست پیامک معتبر نیست.', 422);
         }
@@ -126,7 +130,7 @@ final class AuthService
             }
             $userId = (int) $u['id'];
         }
-        $this->enforceRateLimit($mobile, $purpose, $ip);
+        if (!$passwordVerified) $this->enforceRateLimit($mobile, $purpose, $ip);
         $code = (string) random_int(100000, 999999);
         $hash = hash_hmac('sha256', $code, $this->appKey);
         $ttl = $purpose === 'admin_login' ? max(60, $this->adminChallengeTtl) : 300;
