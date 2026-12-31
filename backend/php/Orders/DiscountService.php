@@ -169,7 +169,7 @@ final class DiscountService
             if($distributed<=0)continue;
             $applied[]=['campaignId'=>$c['id'],'title'=>$c['title'],'couponCode'=>$candidate['coupon']['code']??'','automatic'=>$automatic,'amount'=>$distributed,'stackable'=>(bool)$c['stackable']];
         }
-        foreach($rejected as $r){if(in_array($r['code'],$seen,true))throw new InvalidArgumentException($r['message']);}
+        foreach($rejected as $r){if(isset($seen[$r['code']]))throw new InvalidArgumentException($r['message']);}
         $totalDiscount=min($rawSubtotal,array_sum(array_column($applied,'amount')));
         return ['rawSubtotal'=>$rawSubtotal,'totalQuantity'=>$totalQty,'totalDiscount'=>$totalDiscount,'finalSubtotal'=>max(0,$rawSubtotal-$totalDiscount),'lines'=>$lines,'appliedDiscounts'=>$applied,'settings'=>$settings];
     }
