@@ -28,7 +28,7 @@ return [
         'owner_bootstrap_token_hash' => '',
     ],
     'sms' => [
-        'provider' => 'disabled', // Set to generic_json for a provider accepting {to,sender,message} JSON
+        'provider' => 'disabled', // Use ippanel_pattern for IPPanel Edge pattern delivery
         'api_url' => '',
         'api_key' => '',
         'sender' => '',
