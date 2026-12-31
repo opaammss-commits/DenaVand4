@@ -17,7 +17,7 @@ final class AuthController
         $this->requireSameOrigin();
         $b = $this->body();
         try {
-            $this->issueSession($this->auth->register((string)($b['mobile'] ?? ''), (string)($b['password'] ?? ''), (string)($b['otpCode'] ?? ''), $this->ip(), $this->agent()));
+            $this->issueSession($this->auth->register((string)($b['mobile'] ?? ''), (string)($b['password'] ?? ''), (string)($b['otpCode'] ?? ''), $this->ip(), $this->agent(), isset($b['displayName']) ? (string)$b['displayName'] : null));
         } catch (Throwable $e) { $this->fail($e); }
     }
 
