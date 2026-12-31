@@ -459,7 +459,7 @@ export async function requestPhoneVerificationOtp(mobile, { purpose = 'register'
     };
   }
 
-  const safePurpose = purpose === 'reset_password' ? 'reset_password' : 'register';
+  const safePurpose = ['reset_password', 'customer_login'].includes(purpose) ? purpose : 'register';
   const res = await safeApiRequest(AUTH_ENDPOINTS.smsRequestOtp, {
     method: 'POST',
     body: JSON.stringify({ mobile: cleanMobile, purpose: safePurpose })
@@ -492,13 +492,13 @@ export async function verifyPhoneOtp(mobile, code, { purpose = 'register' } = {}
       message: 'شماره موبایل و کد تأیید پیامکی الزامی است.'
     };
   }
-  const safePurpose = ['reset_password', 'admin_login'].includes(purpose) ? purpose : 'register';
+  const safePurpose = ['reset_password', 'admin_login', 'customer_login'].includes(purpose) ? purpose : 'register';
   const result = await safeApiRequest(AUTH_ENDPOINTS.smsVerifyOtp, {
     method: 'POST',
     body: JSON.stringify({ mobile: cleanMobile, code: cleanCode, purpose: safePurpose })
   });
 
-  if (safePurpose === 'admin_login' && result.ok && result.data?.authenticated === true && result.data?.user) {
+  if (['admin_login', 'customer_login'].includes(safePurpose) && result.ok && result.data?.authenticated === true && result.data?.user) {
     inMemorySession = {
       authenticated: true,
       user: sanitizePublicUserSummary(result.data.user),
