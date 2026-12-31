@@ -9,6 +9,8 @@ on:
       - "js/**"
       - "package.json"
       - "config.example.php"
+      - "docs/INSTALL-fa.md"
+      - "scripts/package-shared-hosting.sh"
       - ".github/workflows/php-backend.yml"
   pull_request:
     paths:
@@ -116,3 +118,49 @@ jobs:
         run: php backend/php/tests/payment-adapter-validation.php
       - name: Run LaserCalc provider integration tests
         run: php backend/php/tests/lasercalc-provider-mysql-integration.php
+
+  release-package:
+    needs: php-lint-and-auth-tests
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: denavand_release_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-start-period=30s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_mysql, mbstring
+          coverage: none
+      - name: Build storefront
+        run: npm install --no-package-lock --no-audit --no-fund && npm run build
+      - name: Assemble shared-hosting package
+        run: bash scripts/package-shared-hosting.sh
+      - name: Lint packaged API front controller
+        run: php -l release/stage/public_html/api/index.php
+      - name: Validate combined fresh-install database
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_release_test < release/database.sql
+      - name: Upload final hosting deliverables
+        uses: actions/upload-artifact@v4
+        with:
+          name: denavand-shared-hosting-deliverables
+          path: |
+            release/public_html.zip
+            release/database.sql
+          if-no-files-found: error
+          retention-days: 14
