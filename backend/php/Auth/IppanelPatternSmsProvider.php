@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Denavand\\Auth;
+namespace Denavand\Auth;
 
 use RuntimeException;
 
@@ -17,7 +17,7 @@ final class IppanelPatternSmsProvider implements SmsProviderInterface
         if (trim($this->apiKey) === '') {
             throw new RuntimeException('IPPanel API key is not configured.');
         }
-        if (!preg_match('/^\\+[1-9][0-9]{7,14}$/', $this->sender)) {
+        if (!preg_match('/^\+[1-9][0-9]{7,14}$/', $this->sender)) {
             throw new RuntimeException('IPPanel sender must be an assigned E.164 number.');
         }
         if (!preg_match('/^[A-Za-z0-9_-]{6,100}$/', $this->patternCode)) {
@@ -71,7 +71,7 @@ final class IppanelPatternSmsProvider implements SmsProviderInterface
         }
         try {
             $decoded = json_decode($response, true, 512, JSON_THROW_ON_ERROR);
-        } catch (\\JsonException $e) {
+        } catch (\JsonException $e) {
             throw new RuntimeException('IPPanel returned an invalid response.', 0, $e);
         }
         if (!is_array($decoded)
