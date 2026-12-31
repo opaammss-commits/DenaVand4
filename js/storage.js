@@ -33,6 +33,14 @@ import {
   updateCatalogProductProduction,
   uploadCatalogImage
 } from './catalog-client.js';
+import {
+  fetchPublicSiteSettings,
+  fetchAdminSiteSettings,
+  saveAdminSiteSettings,
+  fetchPublicHomepage,
+  fetchAdminHomepage,
+  saveAdminHomepage
+} from './site-settings-client.js';
 
 const KEYS = {
   THEME_MODE: 'denavand_theme_mode',
@@ -69,6 +77,12 @@ let orderCache = [];
 let discountCampaignCache = [];
 let discountSettingsCache = { ...DEFAULT_DISCOUNT_SETTINGS };
 let discountUsageLogCache = [];
+let siteSettingsCache = structuredClone(DEFAULT_SITE_SETTINGS);
+let siteSettingsLoaded = false;
+let siteSettingsStatus = 'not_loaded';
+let homepageConfigCache = structuredClone(DEFAULT_HOMEPAGE_CONFIG);
+let homepageLoaded = false;
+let homepageVersion = 0;
 
 let catalogCache = {
   loaded: false,
@@ -134,6 +148,101 @@ async function loadCatalogFromServer() {
 
 function isLocalCatalogPreview() {
   return import.meta.env?.DEV === true && catalogCache.status === 'preview';
+}
+
+function normalizeHomepageConfig(saved) {
+  if (!saved || typeof saved !== 'object') return structuredClone(DEFAULT_HOMEPAGE_CONFIG);
+  const normalizeBrand = (str) => (typeof str === 'string' ? str.replaceAll('دناوند', 'دِناوند') : str);
+  const mergedHero = { ...DEFAULT_HOMEPAGE_CONFIG.hero, ...(saved.hero || {}) };
+  if (!Array.isArray(saved.hero?.actions)) {
+    mergedHero.actions = [
+      mergedHero.ctaText
+        ? { id: 'ha-shop', label: mergedHero.ctaText, href: mergedHero.ctaHref || '/pages/shop.html', style: 'primary', icon: 'arrowLeft', visible: true, newTab: false }
+        : null,
+      { id: 'ha-categories', label: 'دسته‌بندی‌ها', href: '/pages/category.html', style: 'secondary', icon: 'grid', visible: true, newTab: false },
+      mergedHero.secondaryText
+        ? { id: 'ha-custom', label: mergedHero.secondaryText, href: mergedHero.secondaryHref || '/pages/shop.html?custom=1', style: 'outline', icon: 'none', visible: true, newTab: false }
+        : null
+    ].filter(Boolean);
+  }
+  return {
+    ...structuredClone(DEFAULT_HOMEPAGE_CONFIG),
+    ...saved,
+    hero: mergedHero,
+    promoBanner: { ...DEFAULT_HOMEPAGE_CONFIG.promoBanner, ...(saved.promoBanner || {}) },
+    sections: (Array.isArray(saved.sections) ? saved.sections : DEFAULT_HOMEPAGE_CONFIG.sections)
+      .filter((section) => !['categories', 'collections', 'story', 'journal'].includes(section.id))
+      .map((section) => ({ ...section, title: normalizeBrand(section.title) }))
+  };
+}
+
+async function loadSiteSettingsFromServer({ admin = false } = {}) {
+  const result = admin ? await fetchAdminSiteSettings() : await fetchPublicSiteSettings();
+  if (result.ok) {
+    siteSettingsCache = { ...structuredClone(DEFAULT_SITE_SETTINGS), ...(result.data?.settings || {}) };
+    siteSettingsLoaded = true;
+    siteSettingsStatus = 'ready';
+    return { ok: true, status: 'ready' };
+  }
+  if (import.meta.env?.DEV) {
+    siteSettingsCache = { ...structuredClone(DEFAULT_SITE_SETTINGS), ...readJSON(KEYS.SETTINGS, {}) };
+    siteSettingsLoaded = true;
+    siteSettingsStatus = 'preview';
+    return { ok: false, status: 'preview', message: result.message };
+  }
+  siteSettingsCache = structuredClone(DEFAULT_SITE_SETTINGS);
+  siteSettingsLoaded = true;
+  siteSettingsStatus = 'unavailable';
+  return { ok: false, status: 'unavailable', message: result.message };
+}
+
+async function saveSiteSettingsToServer(settings) {
+  const clean = { ...structuredClone(DEFAULT_SITE_SETTINGS), ...(settings || {}) };
+  const result = await saveAdminSiteSettings(clean);
+  if (result.ok) {
+    siteSettingsCache = { ...structuredClone(DEFAULT_SITE_SETTINGS), ...(result.data?.settings || clean) };
+    siteSettingsLoaded = true;
+    siteSettingsStatus = 'ready';
+    window.dispatchEvent(new CustomEvent('denavand:site-settings-change', { detail: structuredClone(siteSettingsCache) }));
+  }
+  return result;
+}
+
+async function loadHomepageFromServer({ admin = false } = {}) {
+  const result = admin ? await fetchAdminHomepage() : await fetchPublicHomepage();
+  if (result.ok) {
+    const data = result.data?.homepage;
+    if (admin) {
+      homepageVersion = Number(data?.version || 0);
+      homepageConfigCache = normalizeHomepageConfig(data?.draftConfig || data?.publishedConfig);
+    } else {
+      homepageVersion = Number(data?.version || 0);
+      homepageConfigCache = normalizeHomepageConfig(data?.config);
+    }
+    homepageLoaded = true;
+    return { ok: true, status: 'ready' };
+  }
+  if (import.meta.env?.DEV) {
+    homepageConfigCache = normalizeHomepageConfig(readJSON(KEYS.HOMEPAGE, DEFAULT_HOMEPAGE_CONFIG));
+    homepageLoaded = true;
+    return { ok: false, status: 'preview', message: result.message };
+  }
+  homepageConfigCache = structuredClone(DEFAULT_HOMEPAGE_CONFIG);
+  homepageLoaded = true;
+  return { ok: false, status: 'unavailable', message: result.message };
+}
+
+async function saveHomepageConfigToServer(config, publish = true) {
+  const normalized = normalizeHomepageConfig(config);
+  const result = await saveAdminHomepage(normalized, homepageVersion, publish);
+  if (result.ok) {
+    const data = result.data?.homepage;
+    homepageVersion = Number(data?.version || homepageVersion + 1);
+    homepageConfigCache = normalizeHomepageConfig(data?.draftConfig || normalized);
+    homepageLoaded = true;
+    window.dispatchEvent(new CustomEvent('denavand:homepage-settings-change', { detail: structuredClone(homepageConfigCache) }));
+  }
+  return result;
 }
 
 function readJSON(key, fallback) {
@@ -303,42 +412,24 @@ export const Store = {
   addDiscountUsageEntries: (entries) => { discountUsageLogCache = [...(Array.isArray(entries) ? entries : []), ...discountUsageLogCache].slice(0, 500); return true; },
 
   // CMS & Settings
-  getHomepageConfig: () => {
-    const saved = readJSON(KEYS.HOMEPAGE, null);
-    if (!saved) return structuredClone(DEFAULT_HOMEPAGE_CONFIG);
-    const normalizeBrand = (str) => (typeof str === 'string' ? str.replaceAll('دناوند', 'دِناوند') : str);
-    const mergedHero = { ...DEFAULT_HOMEPAGE_CONFIG.hero, ...(saved.hero || {}) };
-    if (!Array.isArray(saved.hero?.actions)) {
-      mergedHero.actions = [
-        mergedHero.ctaText
-          ? { id: 'ha-shop', label: mergedHero.ctaText, href: mergedHero.ctaHref || '/pages/shop.html', style: 'primary', icon: 'arrowLeft', visible: true, newTab: false }
-          : null,
-        { id: 'ha-categories', label: 'دسته‌بندی‌ها', href: '/pages/category.html', style: 'secondary', icon: 'grid', visible: true, newTab: false },
-        mergedHero.secondaryText
-          ? { id: 'ha-custom', label: mergedHero.secondaryText, href: mergedHero.secondaryHref || '/pages/shop.html?custom=1', style: 'outline', icon: 'none', visible: true, newTab: false }
-          : null
-      ].filter(Boolean);
-    }
-    return {
-      ...DEFAULT_HOMEPAGE_CONFIG,
-      ...saved,
-      hero: mergedHero,
-      promoBanner: { ...DEFAULT_HOMEPAGE_CONFIG.promoBanner, ...(saved.promoBanner || {}) },
-      sections: (Array.isArray(saved.sections) ? saved.sections : DEFAULT_HOMEPAGE_CONFIG.sections)
-        .filter((s) => !['categories', 'collections', 'story', 'journal'].includes(s.id))
-        .map((s) => ({ ...s, title: normalizeBrand(s.title) }))
-    };
-  },
-  setHomepageConfig: (cfg) => writeJSON(KEYS.HOMEPAGE, cfg),
+  loadHomepageFromServer,
+  getHomepageVersion: () => homepageVersion,
+  getHomepageConfig: () => normalizeHomepageConfig(
+    homepageLoaded ? homepageConfigCache : (import.meta.env?.DEV ? readJSON(KEYS.HOMEPAGE, DEFAULT_HOMEPAGE_CONFIG) : homepageConfigCache)
+  ),
+  setHomepageConfig: (cfg) => saveHomepageConfigToServer(cfg, true),
+  saveHomepageDraftConfig: (cfg) => saveHomepageConfigToServer(cfg, false),
+  loadSiteSettingsFromServer,
+  getSiteSettingsStatus: () => siteSettingsStatus,
   getSettings: () => {
-    const merged = { ...DEFAULT_SITE_SETTINGS, ...readJSON(KEYS.SETTINGS, {}) };
+    const merged = { ...DEFAULT_SITE_SETTINGS, ...(siteSettingsLoaded ? siteSettingsCache : (import.meta.env?.DEV ? readJSON(KEYS.SETTINGS, {}) : siteSettingsCache)) };
     return {
       ...merged,
       persianName: typeof merged.persianName === 'string' ? merged.persianName.replaceAll('دناوند', 'دِناوند') : merged.persianName,
       address: typeof merged.address === 'string' ? merged.address.replaceAll('دناوند', 'دِناوند') : merged.address
     };
   },
-  setSettings: (s) => writeJSON(KEYS.SETTINGS, s),
+  setSettings: (s) => saveSiteSettingsToServer(s),
 
   // Customize Button Theme & Submitted Customer Requests
   getCustomizeBtnConfig: () => ({ ...DEFAULT_CUSTOMIZE_BTN_CONFIG, ...readJSON(KEYS.CUSTOMIZE_BTN, {}) }),
