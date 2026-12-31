@@ -23,7 +23,7 @@ final class AuthService
         }
     }
 
-    public function register(string $mobile, string $password, string $otp, ?string $ip, ?string $agent): array
+    public function register(string $mobile, string $password, string $otp, ?string $ip, ?string $agent, ?string $displayName = null): array
     {
         $mobile = self::normalizeMobile($mobile);
         self::validatePassword($password);
@@ -40,10 +40,12 @@ final class AuthService
                 throw new RuntimeException('امکان ساخت رمز عبور امن وجود ندارد.');
             }
             $stmt = $this->pdo->prepare(
-                "INSERT INTO users (mobile,password_hash,role,mobile_verified_at,password_changed_at)
-                 VALUES (?,?,'customer',UTC_TIMESTAMP(),UTC_TIMESTAMP())"
+                "INSERT INTO users (mobile,password_hash,role,display_name,mobile_verified_at,password_changed_at)
+                 VALUES (?,?,'customer',?,UTC_TIMESTAMP(),UTC_TIMESTAMP())"
             );
-            $stmt->execute([$mobile, $hash]);
+            $name = trim((string)$displayName);
+            $name = $name !== '' ? (function_exists('mb_substr') ? mb_substr($name, 0, 120, 'UTF-8') : substr($name, 0, 120)) : null;
+            $stmt->execute([$mobile, $hash, $name]);
             $userId = (int) $this->pdo->lastInsertId();
             $user = $this->loadUser($userId);
             $session = $this->createSession($userId, $ip, $agent);
