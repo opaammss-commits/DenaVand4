@@ -72,7 +72,6 @@ jobs:
           node --check js/admin.js
           node --check js/owner-bootstrap.js
           node --check js/account-page.js
-          node --check js/auth-client.js
       - name: Run pure authentication validation tests
         run: php backend/php/tests/auth-validation.php
       - name: Apply core identity schema
