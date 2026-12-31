@@ -29,7 +29,7 @@ foreach (['123', '02123456789', '0912123456', 'abcdefghijk'] as $invalid) {
 echo "Auth validation smoke tests passed.\n";
 
 
-$payload = \\Denavand\\Auth\\IppanelPatternSmsProvider::buildPayload(
+$payload = \Denavand\Auth\IppanelPatternSmsProvider::buildPayload(
     '09121234567',
     'کد تأیید دِناوند: 482731 — اعتبار: ۵ دقیقه',
     '+983000505',
@@ -43,7 +43,7 @@ if (($payload['sending_type'] ?? null) !== 'pattern'
 }
 
 try {
-    IppanelPatternSmsProvider::buildPayload(
+    \\Denavand\\Auth\\IppanelPatternSmsProvider::buildPayload(
         '09121234567',
         'کد تأیید دِناوند: 123 — اعتبار: پنج دقیقه',
         '+983000505',
@@ -54,4 +54,4 @@ try {
     if ($e->getMessage() === 'Invalid IPPanel OTP message was accepted.') throw $e;
 }
 
-echo "IPPanel pattern payload tests passed.\\n";
+echo "IPPanel pattern payload tests passed.\n";
