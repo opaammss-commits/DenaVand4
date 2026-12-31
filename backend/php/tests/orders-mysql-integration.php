@@ -42,6 +42,8 @@ $payload=[
 $order=$orders->createCheckoutOrder($payload,null,'127.0.0.1');
 if(($order['subtotal']??0)!==200000||($order['discountAmount']??0)!==1000||($order['shippingCost']??0)!==10||($order['total']??0)!==199010)throw new RuntimeException('Server-side order totals did not match expected authoritative values.');
 if((int)$pdo->query("SELECT stock FROM products WHERE id='test-product'")->fetchColumn()!==3)throw new RuntimeException('Stock was not reserved when the order was created.');
+$couponState=$pdo->query("SELECT max_usage,used_count FROM discount_coupons WHERE code='TEST-1000'")->fetch(PDO::FETCH_ASSOC);
+if((int)($couponState['used_count']??0)!==1)throw new RuntimeException('Coupon redemption counter was not persisted: '.json_encode($couponState));
 $again=$orders->createCheckoutOrder($payload,null,'127.0.0.1');
 if(($again['id']??'')!==($order['id']??''))throw new RuntimeException('Idempotency replay created a second order.');
 try{$tampered=$payload;$tampered['customer']['phone']='09123456780';$orders->createCheckoutOrder($tampered,null,'127.0.0.1');throw new RuntimeException('Idempotency key was not bound to customer identity.');}catch(RuntimeException $e){if((int)$e->getCode()!==409)throw $e;}
