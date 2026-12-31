@@ -40,7 +40,7 @@ if (!is_string($appKey) || strlen($appKey) !== 32) {
 
 $smsEnabled = (bool) $config->get('sms.enabled', false);
 $smsProviderKey = (string) $config->get('sms.provider', 'disabled');
-if ($smsEnabled && $smsProviderKey === 'generic_json') {
+if ($smsEnabled && $smsProviderKey === 'ippanel_pattern') {\n    $sms = new IppanelPatternSmsProvider(\n        $config->requireString('sms.api_key'),\n        $config->requireString('sms.sender'),\n        $config->requireString('sms.pattern_code')\n    );\n} elseif ($smsEnabled && $smsProviderKey === 'generic_json') {
     $sms = new JsonHttpSmsProvider(
         $config->requireString('sms.api_url'),
         $config->requireString('sms.api_key'),
