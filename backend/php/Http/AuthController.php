@@ -55,6 +55,11 @@ final class AuthController
             $purpose = (string)($b['purpose'] ?? 'register');
             $mappedPurpose = $purpose === 'reset_password' ? 'password_reset' : $purpose;
             $code = (string)($b['code'] ?? $b['otpCode'] ?? '');
+            if ($mappedPurpose === 'customer_login') {
+                $result = $this->auth->completeCustomerLogin((string)($b['mobile'] ?? ''), $code, $this->ip(), $this->agent());
+                $this->issueSession($result);
+                return;
+            }
             if ($mappedPurpose !== 'admin_login') {
                 $verified = in_array($mappedPurpose, ['register', 'password_reset'], true)
                     && $this->auth->verifyOtpCode((string)($b['mobile'] ?? ''), $mappedPurpose, $code);
