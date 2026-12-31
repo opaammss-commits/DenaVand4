@@ -16,8 +16,10 @@ try{
     $site=['brandName'=>'DENAVAND','footer'=>['description'=>'متن آزمایشی'],'navigation'=>[['label'=>'فروشگاه','href'=>'/pages/shop.html']],'internalSecret'=>'must-not-be-public'];
     $saved=$repo->saveSiteSettings($site,1);
     $publicSite=$repo->getPublicSiteSettings();
-    if(($saved['brandName']??'')!=='DENAVAND'||($publicSite['brandName']??'')!=='DENAVAND'||isset($publicSite['internalSecret'])){
-        throw new RuntimeException('Site settings were not persisted and returned.');
+    $adminSite=$repo->getAdminSiteSettings();
+    if(($saved['brandName']??'')!=='DENAVAND'||($publicSite['brandName']??'')!=='DENAVAND'||isset($publicSite['internalSecret'])
+        ||($adminSite['internalSecret']??'')!=='must-not-be-public'){
+        throw new RuntimeException('Site settings persistence or public-field isolation failed.');
     }
 
     $draft=['hero'=>['title'=>'پیش‌نویس اولیه'],'sections'=>[['id'=>'featured']]];
