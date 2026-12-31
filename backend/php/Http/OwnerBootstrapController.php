@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace Denavand\\Http;
+namespace Denavand\Http;
 
-use Denavand\\Auth\\OwnerBootstrapService;
+use Denavand\Auth\OwnerBootstrapService;
 use RuntimeException;
 use Throwable;
 
