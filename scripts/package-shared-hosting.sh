@@ -104,7 +104,7 @@ unzip -t "$OUT/public_html.zip" >/dev/null
 grep -q "CREATE TABLE IF NOT EXISTS users" "$OUT/database.sql"
 grep -q "CREATE TABLE IF NOT EXISTS payment_transactions" "$OUT/database.sql"
 grep -q "CREATE TABLE IF NOT EXISTS orders" "$OUT/database.sql"
-grep -q "CREATE TABLE IF NOT EXISTS lasercalc_devices" "$OUT/database.sql"
+grep -q "CREATE TABLE IF NOT EXISTS integration_devices" "$OUT/database.sql"
 
 echo "Created:"
 ls -lh "$OUT/public_html.zip" "$OUT/database.sql"
