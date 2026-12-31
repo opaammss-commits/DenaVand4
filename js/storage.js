@@ -41,6 +41,12 @@ import {
   fetchAdminHomepage,
   saveAdminHomepage
 } from './site-settings-client.js';
+import {
+  fetchAdminCustomRequests,
+  submitCustomRequest,
+  updateAdminCustomRequestStatus,
+  deleteAdminCustomRequest
+} from './custom-requests-client.js';
 
 const KEYS = {
   THEME_MODE: 'denavand_theme_mode',
@@ -83,6 +89,9 @@ let siteSettingsStatus = 'not_loaded';
 let homepageConfigCache = structuredClone(DEFAULT_HOMEPAGE_CONFIG);
 let homepageLoaded = false;
 let homepageVersion = 0;
+let customRequestsCache = [];
+let customRequestsLoaded = false;
+let customRequestsStatus = 'not_loaded';
 
 let catalogCache = {
   loaded: false,
@@ -431,18 +440,60 @@ export const Store = {
   },
   setSettings: (s) => saveSiteSettingsToServer(s),
 
-  // Customize Button Theme & Submitted Customer Requests
+  // Customize Button Theme & MySQL-backed Customer Requests
   getCustomizeBtnConfig: () => ({ ...DEFAULT_CUSTOMIZE_BTN_CONFIG, ...readJSON(KEYS.CUSTOMIZE_BTN, {}) }),
   setCustomizeBtnConfig: (cfg) => writeJSON(KEYS.CUSTOMIZE_BTN, cfg),
-  getCustomRequests: () => readJSON(KEYS.CUSTOM_REQUESTS, []),
-  addCustomRequest: (req) => {
-    const list = readJSON(KEYS.CUSTOM_REQUESTS, []);
-    list.unshift(req);
-    return writeJSON(KEYS.CUSTOM_REQUESTS, list);
+  async loadCustomRequestsFromServer() {
+    const result = await fetchAdminCustomRequests();
+    if (result.ok) {
+      customRequestsCache = Array.isArray(result.data?.requests?.items) ? result.data.requests.items : [];
+      customRequestsLoaded = true;
+      customRequestsStatus = 'ready';
+      return { ok: true, status: 'ready' };
+    }
+    if (import.meta.env?.DEV) {
+      customRequestsCache = readJSON(KEYS.CUSTOM_REQUESTS, []);
+      customRequestsLoaded = true;
+      customRequestsStatus = 'preview';
+      return { ok: false, status: 'preview', message: result.message };
+    }
+    customRequestsCache = [];
+    customRequestsLoaded = true;
+    customRequestsStatus = 'unavailable';
+    return { ok: false, status: 'unavailable', message: result.message };
   },
-  deleteCustomRequest: (id) => {
-    const next = readJSON(KEYS.CUSTOM_REQUESTS, []).filter((r) => r.id !== id);
-    return writeJSON(KEYS.CUSTOM_REQUESTS, next);
+  getCustomRequests: () => customRequestsLoaded ? [...customRequestsCache] : (import.meta.env?.DEV ? readJSON(KEYS.CUSTOM_REQUESTS, []) : []),
+  async addCustomRequest(req) {
+    const result = await submitCustomRequest(req);
+    if (result.ok) {
+      customRequestsCache = [result.data.request, ...customRequestsCache];
+      customRequestsLoaded = true;
+      customRequestsStatus = 'ready';
+      return result;
+    }
+    if (import.meta.env?.DEV) {
+      customRequestsCache = [req, ...readJSON(KEYS.CUSTOM_REQUESTS, [])];
+      writeJSON(KEYS.CUSTOM_REQUESTS, customRequestsCache);
+      customRequestsLoaded = true;
+      customRequestsStatus = 'preview';
+      return { ok: true, status: 'preview', data: { request: req }, message: result.message };
+    }
+    return result;
+  },
+  async updateCustomRequestStatus(id, status) {
+    const result = await updateAdminCustomRequestStatus(id, status);
+    if (result.ok) customRequestsCache = customRequestsCache.map((item) => item.id === String(id) ? { ...item, status } : item);
+    return result;
+  },
+  async deleteCustomRequest(id) {
+    const result = await deleteAdminCustomRequest(id);
+    if (result.ok) customRequestsCache = customRequestsCache.filter((item) => item.id !== String(id));
+    else if (import.meta.env?.DEV) {
+      customRequestsCache = customRequestsCache.filter((item) => item.id !== String(id));
+      writeJSON(KEYS.CUSTOM_REQUESTS, customRequestsCache);
+      return { ok: true, status: 'preview' };
+    }
+    return result;
   },
 
   // Trust Modal ("خرید مطمئن از دِناوند" — eNamad, Instagram & 4 custom sections)
