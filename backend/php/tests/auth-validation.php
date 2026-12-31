@@ -29,9 +29,7 @@ foreach (['123', '02123456789', '0912123456', 'abcdefghijk'] as $invalid) {
 echo "Auth validation smoke tests passed.\n";
 
 
-use Denavand\\Auth\\IppanelPatternSmsProvider;
-
-$payload = IppanelPatternSmsProvider::buildPayload(
+$payload = \\Denavand\\Auth\\IppanelPatternSmsProvider::buildPayload(
     '09121234567',
     'کد تأیید دِناوند: 482731 — اعتبار: ۵ دقیقه',
     '+983000505',
