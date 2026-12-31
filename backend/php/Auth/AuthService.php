@@ -145,7 +145,8 @@ final class AuthService
             $stmt->execute([$mobile]);
             $u = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$u || !(int)$u['is_active'] || (string)$u['role'] !== 'customer') {
-                throw new RuntimeException('برای این شماره حساب مشتری فعالی یافت نشد.', 401);
+                // Keep the outward OTP response indistinguishable to reduce account enumeration.
+                return;
             }
             $userId = (int)$u['id'];
         }
