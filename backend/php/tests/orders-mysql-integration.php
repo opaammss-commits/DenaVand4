@@ -9,6 +9,8 @@ use Denavand\Payment\PaymentGatewayInterface;
 use Denavand\Payment\PaymentGatewayRegistry;
 use Denavand\Payment\PaymentService;
 
+require_once __DIR__ . '/../autoload.php';
+
 final class TestPaymentAdapter implements PaymentGatewayInterface
 {
     public static int $initiateCalls = 0;
@@ -41,8 +43,6 @@ final class TestPaymentAdapter implements PaymentGatewayInterface
         return ['verified'=>false,'status'=>'failed','gatewayStatusCode'=>'TEST_ONLY'];
     }
 }
-
-require_once __DIR__ . '/../autoload.php';
 
 $pdo = new PDO(
     'mysql:host=' . getenv('DB_HOST') . ';dbname=' . getenv('DB_NAME') . ';charset=utf8mb4',
