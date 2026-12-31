@@ -164,7 +164,7 @@ export function initCustomizePage() {
       </aside>
     </div>`;
 
-  document.getElementById('customize-request-form')?.addEventListener('submit', (e) => {
+  document.getElementById('customize-request-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const details = document.getElementById('cust-details').value.trim();
     const phone = document.getElementById('cust-phone').value.trim();
@@ -180,25 +180,21 @@ export function initCustomizePage() {
     const extraNote = document.getElementById('cust-budget').value.trim();
     if (extraNote) noteParts.push(extraNote);
 
-    const reqCode = `${isBulk ? 'BLK' : 'CST'}-${Math.floor(1000 + Math.random() * 8999)}`;
-    const now = new Date().toLocaleDateString('fa-IR');
-    const saved = Store.addCustomRequest({
-      id: `req-${Date.now()}`,
-      code: reqCode,
+    const saved = await Store.addCustomRequest({
+      sourceType: isBulk ? 'bulk' : 'customization',
       productId: product.id,
-      productTitle: product.title,
-      productCode: product.code,
       details,
       customerName: document.getElementById('cust-name').value.trim() || 'مشتری مهمان',
       customerPhone: phone,
-      note: noteParts.join(' · '),
-      date: now
+      quantity: isBulk && qtyVal ? Number(qtyVal) : null,
+      note: noteParts.filter((part) => !part.startsWith('سفارش در تعداد بالا') && !part.startsWith('تعداد:')).join(' · ')
     });
 
-    if (!saved) {
-      showToast('خطا در ذخیره‌سازی درخواست. لطفاً دوباره تلاش کنید.', 'error');
+    if (!saved.ok) {
+      showToast(saved.message || 'ثبت درخواست ناموفق بود. لطفاً دوباره تلاش کنید.', 'error');
       return;
     }
+    const reqCode = saved.data?.request?.code || 'ثبت‌شده';
 
     document.getElementById('customize-form-wrap').classList.add('hidden');
     document.getElementById('customize-req-code').textContent = `کد پیگیری درخواست: ${reqCode}`;

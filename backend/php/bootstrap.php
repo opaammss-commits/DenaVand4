@@ -36,6 +36,8 @@ use Denavand\LaserCalc\SyncEngineService;
 use Denavand\LaserCalc\DenavandDataProvider;
 use Denavand\Settings\SiteSettingsRepository;
 use Denavand\Http\SiteSettingsController;
+use Denavand\Requests\CustomRequestRepository;
+use Denavand\Http\CustomRequestController;
 
 $config = Config::load();
 $timezone = (string) $config->get('app.timezone', 'Asia/Tehran');
@@ -83,6 +85,8 @@ $customerAccounts = new CustomerAccountRepository($pdo);
 $customerAccountController = new CustomerAccountController($customerAccounts, $authMiddleware);
 $siteSettingsRepository = new SiteSettingsRepository($pdo);
 $siteSettingsController = new SiteSettingsController($siteSettingsRepository, $authMiddleware);
+$customRequestRepository = new CustomRequestRepository($pdo, $appKey);
+$customRequestController = new CustomRequestController($customRequestRepository, $authMiddleware);
 $catalogRepository = new CatalogRepository($pdo);
 $catalogController = new CatalogController($catalogRepository, $authMiddleware);
 $mediaStorage = new MediaStorageService((string)$config->get('media.product_upload_dir', ''), (string)$config->get('media.product_public_path', '/uploads/products'));
@@ -249,6 +253,10 @@ $router->add('PUT', '/api/admin/settings/site', static fn () => $siteSettingsCon
 $router->add('GET', '/api/settings/homepage', static fn () => $siteSettingsController->publicHomepage());
 $router->add('GET', '/api/admin/settings/homepage', static fn () => $siteSettingsController->adminHomepage());
 $router->add('PUT', '/api/admin/settings/homepage', static fn () => $siteSettingsController->saveHomepage());
+$router->add('POST', '/api/custom-requests', static fn () => $customRequestController->create());
+$router->add('GET', '/api/admin/custom-requests', static fn () => $customRequestController->adminList());
+$router->add('PATCH', '/api/admin/custom-requests/{id}', static fn (array $p) => $customRequestController->adminUpdateStatus((int)$p['id']));
+$router->add('DELETE', '/api/admin/custom-requests/{id}', static fn (array $p) => $customRequestController->adminDelete((int)$p['id']));
 
 $router->add('GET', '/api/checkout/settings', static fn () => $orderController->publicCheckoutSettings());
 $router->add('POST', '/api/checkout/orders', static fn () => $orderController->checkout());

@@ -86,6 +86,8 @@ jobs:
           node --check js/payment-client.js
           node --check js/lasercalc-client.js
           node --check js/lasercalc-admin.js
+          node --check js/custom-requests-client.js
+          node --check js/customize-page.js
       - name: Install frontend dependencies and build
         run: npm install --no-package-lock --no-audit --no-fund && npm run build
       - name: Run pure authentication validation tests
@@ -118,6 +120,10 @@ jobs:
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/007_customer_accounts.sql
       - name: Run MySQL customer account integration tests
         run: php backend/php/tests/customer-account-mysql-integration.php
+      - name: Apply custom request schema and verify tables
+        run: |
+          mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/009_custom_requests.sql
+          mysql -N -h 127.0.0.1 -uroot -proot denavand_test -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='denavand_test' AND table_name IN ('custom_requests','custom_request_rate_limits')" | grep -qx '2'
       - name: Run payment adapter validation tests
         run: php backend/php/tests/payment-adapter-validation.php
       - name: Run LaserCalc provider integration tests
