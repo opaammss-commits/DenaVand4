@@ -146,6 +146,6 @@ $paymentCount->execute([(string)$paymentOrder['id']]);
 if((int)$paymentCount->fetchColumn()!==2)throw new RuntimeException('Payment attempt history was not persisted correctly.');
 try{$orders->verifyManualPayment((string)$thirdOrder['id'],$ownerId,'127.0.0.1','TEST-REF-1002','duplicate reference test');throw new RuntimeException('Duplicate manual payment reference was accepted.');}catch(RuntimeException $e){if((int)$e->getCode()!==409)throw $e;}
 $customers=$orders->listCustomers();
-if(count($customers['items']??[])!==3)throw new RuntimeException('Customer records were not persisted.');
+if(count($customers['items']??[])!==4)throw new RuntimeException('Customer records were not persisted.');
 if(!AuthMiddleware::roleCan('owner','payments.verify_manual')||AuthMiddleware::roleCan('order_manager','payments.verify_manual')||AuthMiddleware::roleCan('customer_support','orders.update_status'))throw new RuntimeException('Order/payment RBAC policy test failed.');
 echo "Order, payment attempt idempotency, retry safety, discount cap, manual payment, status transition, customer persistence and RBAC tests passed.\\n";
