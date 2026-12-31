@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/autoload.php';
 
-use Denavand\\Auth\\IppanelPatternSmsProvider;
+use Denavand\Auth\IppanelPatternSmsProvider;
 
 $payload = IppanelPatternSmsProvider::buildPayload(
     '09121234567',
@@ -40,4 +40,4 @@ foreach ($invalidInputs as [$mobile, $message]) {
     }
 }
 
-echo "IPPanel pattern SMS tests passed.\\n";
+echo "IPPanel pattern SMS tests passed.\n";
