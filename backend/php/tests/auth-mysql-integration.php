@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/autoload.php';
 
 use Denavand\Auth\AuthMiddleware;
 use Denavand\Auth\AuthService;
+use Denavand\Auth\OwnerBootstrapService;
 use Denavand\Auth\SmsProviderInterface;
 
 final class TestSmsProvider implements SmsProviderInterface
@@ -26,6 +27,30 @@ $pdo = new PDO($dsn, getenv('DB_USER') ?: 'root', getenv('DB_PASSWORD') ?: 'root
 ]);
 $sms = new TestSmsProvider();
 $service = new AuthService($pdo, $sms, random_bytes(32), 3600, 300);
+
+// First-owner provisioning must accept one valid token exactly once.
+$bootstrap = new OwnerBootstrapService($pdo);
+$bootstrapToken = bin2hex(random_bytes(32));
+$bootstrapHash = hash('sha256', $bootstrapToken);
+$bootstrap->create($bootstrapToken, $bootstrapHash, '09139999999', 'SecureOwner1234', 'CI Owner');
+$ownerCheck = $pdo->prepare("SELECT role,display_name FROM users WHERE mobile=?");
+$ownerCheck->execute(['09139999999']);
+$ownerRow = $ownerCheck->fetch(PDO::FETCH_ASSOC);
+if (!$ownerRow || $ownerRow['role'] !== 'owner' || $ownerRow['display_name'] !== 'CI Owner') {
+    throw new RuntimeException('Secure first-owner provisioning did not create the expected owner.');
+}
+try {
+    $bootstrap->create($bootstrapToken, $bootstrapHash, '09139999998', 'SecureOwner1234', 'Second Owner');
+    throw new RuntimeException('Owner bootstrap accepted a second owner.');
+} catch (RuntimeException $e) {
+    if ($e->getCode() !== 409) throw $e;
+}
+try {
+    $bootstrap->create('wrong-token-value-that-is-long-enough', $bootstrapHash, '09139999998', 'SecureOwner1234', 'Wrong Token');
+    throw new RuntimeException('Owner bootstrap accepted an invalid token.');
+} catch (RuntimeException $e) {
+    if ($e->getCode() !== 403) throw $e;
+}
 
 $service->requestOtp('09121234567', 'register', '127.0.0.1');
 $registerCode = $sms->code();

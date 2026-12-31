@@ -23,6 +23,9 @@ return [
         'app_key' => 'REPLACE_WITH_BASE64_32_BYTE_RANDOM_KEY',
         'session_ttl_seconds' => 86400,
         'admin_2fa_ttl_seconds' => 300,
+        // Set ONLY for first-owner setup: hash('sha256', a random 32+ character secret).
+        // Remove this key immediately after creating the first owner.
+        'owner_bootstrap_token_hash' => '',
     ],
     'sms' => [
         'provider' => 'disabled', // Set to generic_json for a provider accepting {to,sender,message} JSON
