@@ -3,24 +3,24 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/autoload.php';
 
-use Denavand\Auth\IppanelPatternSmsProvider;
+use Denavand\\Auth\\IppanelPatternSmsProvider;
 
 $payload = IppanelPatternSmsProvider::buildPayload(
     '09121234567',
-    'کد تأیید دِناوند: 482691 — اعتبار: ۵ دقیقه',
+    'دِناوند؛ خوش آمدید. کد تأیید ورود شما: 482691',
     '+983000505',
-    'approved-pattern-code'
+    'fmtpjg7lhgyc996'
 );
 
 $expected = [
     'sending_type' => 'pattern',
     'from_number' => '+983000505',
-    'code' => 'approved-pattern-code',
+    'code' => 'fmtpjg7lhgyc996',
     'recipients' => ['+989121234567'],
     'params' => ['code' => '482691'],
 ];
 if ($payload !== $expected) {
-    throw new RuntimeException('IPPanel pattern payload does not match the documented API contract.');
+    throw new RuntimeException('IPPanel pattern payload does not match the approved DENAVAND pattern contract.');
 }
 
 $invalidInputs = [
@@ -31,7 +31,7 @@ $invalidInputs = [
 foreach ($invalidInputs as [$mobile, $message]) {
     $rejected = false;
     try {
-        IppanelPatternSmsProvider::buildPayload($mobile, $message, '+983000505', 'approved-pattern-code');
+        IppanelPatternSmsProvider::buildPayload($mobile, $message, '+983000505', 'fmtpjg7lhgyc996');
     } catch (RuntimeException) {
         $rejected = true;
     }
@@ -40,4 +40,4 @@ foreach ($invalidInputs as [$mobile, $message]) {
     }
 }
 
-echo "IPPanel pattern SMS tests passed.\n";
+echo "IPPanel pattern SMS tests passed.\\n";
