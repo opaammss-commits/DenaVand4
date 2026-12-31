@@ -98,6 +98,8 @@ jobs:
         run: |
           mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/002_support_assistant.sql
           mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/003_site_homepage_settings.sql
+      - name: Run MySQL site settings integration tests
+        run: php backend/php/tests/site-settings-mysql-integration.php
       - name: Apply LaserCalc integration schema
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/004_lasercalc_integration.sql
       - name: Apply catalog schema
@@ -186,6 +188,9 @@ jobs:
             sleep 1
           done
           php -r '$r=json_decode(file_get_contents("/tmp/denavand-health.json"),true); if (!is_array($r) || ($r["ok"]??false)!==true || ($r["database"]??"")!=="connected") { fwrite(STDERR, file_get_contents("/tmp/denavand-api.log")); exit(1); }'
+          curl --silent --fail http://127.0.0.1:18765/api/settings/site >/tmp/denavand-site-settings.json
+          curl --silent --fail http://127.0.0.1:18765/api/settings/homepage >/tmp/denavand-homepage.json
+          php -r '$a=json_decode(file_get_contents("/tmp/denavand-site-settings.json"),true); $b=json_decode(file_get_contents("/tmp/denavand-homepage.json"),true); if (($a["ok"]??false)!==true || ($b["ok"]??false)!==true) { fwrite(STDERR, file_get_contents("/tmp/denavand-api.log")); exit(1); }'
       - name: Upload final hosting deliverables
         uses: actions/upload-artifact@v4
         with:

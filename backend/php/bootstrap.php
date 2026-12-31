@@ -34,6 +34,8 @@ use Denavand\LaserCalc\SecurityHelper;
 use Denavand\LaserCalc\SettingsRepository;
 use Denavand\LaserCalc\SyncEngineService;
 use Denavand\LaserCalc\DenavandDataProvider;
+use Denavand\Settings\SiteSettingsRepository;
+use Denavand\Http\SiteSettingsController;
 
 $config = Config::load();
 $timezone = (string) $config->get('app.timezone', 'Asia/Tehran');
@@ -79,6 +81,8 @@ $authController = new AuthController($auth, $baseUrl, $sessionTtl);
 $authMiddleware = new AuthMiddleware($auth, $baseUrl);
 $customerAccounts = new CustomerAccountRepository($pdo);
 $customerAccountController = new CustomerAccountController($customerAccounts, $authMiddleware);
+$siteSettingsRepository = new SiteSettingsRepository($pdo);
+$siteSettingsController = new SiteSettingsController($siteSettingsRepository, $authMiddleware);
 $catalogRepository = new CatalogRepository($pdo);
 $catalogController = new CatalogController($catalogRepository, $authMiddleware);
 $mediaStorage = new MediaStorageService((string)$config->get('media.product_upload_dir', ''), (string)$config->get('media.product_public_path', '/uploads/products'));
@@ -238,6 +242,13 @@ $router->add('POST', '/api/v1/lasercalc/financials/workshop-entries', static fun
 $router->add('GET', '/api/v1/lasercalc/financials/summary', static function () use ($laserCalcApi,$laserCalcUnavailable,$laserCalcData): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->financialSummary(static fn ()=>$laserCalcData->salesSummary()); });
 $router->add('POST', '/api/v1/lasercalc/files', static function () use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->uploadFile(); });
 $router->add('GET', '/api/v1/lasercalc/files/{uid}', static function (array $p) use ($laserCalcApi,$laserCalcUnavailable): void { if(!$laserCalcApi){$laserCalcUnavailable();return;}$laserCalcApi->downloadFile((string)$p['uid']); });
+
+$router->add('GET', '/api/settings/site', static fn () => $siteSettingsController->publicSite());
+$router->add('GET', '/api/admin/settings/site', static fn () => $siteSettingsController->adminSite());
+$router->add('PUT', '/api/admin/settings/site', static fn () => $siteSettingsController->saveSite());
+$router->add('GET', '/api/settings/homepage', static fn () => $siteSettingsController->publicHomepage());
+$router->add('GET', '/api/admin/settings/homepage', static fn () => $siteSettingsController->adminHomepage());
+$router->add('PUT', '/api/admin/settings/homepage', static fn () => $siteSettingsController->saveHomepage());
 
 $router->add('GET', '/api/checkout/settings', static fn () => $orderController->publicCheckoutSettings());
 $router->add('POST', '/api/checkout/orders', static fn () => $orderController->checkout());

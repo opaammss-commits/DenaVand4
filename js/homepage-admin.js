@@ -11,10 +11,9 @@
  *  - Live preview (Desktop/Mobile & Dark/Light/Dim themes) before publishing
  *  - Draft save, publish, unsaved changes indicator, and restore defaults
  *
- * NOTE ON PERSISTENCE:
- *  In this static preview environment, homepage preview state uses `Store.setHomepageConfig`
- *  (localStorage). Production deployment should wire `GET /api/settings/homepage` and
- *  `PUT /api/admin/settings/homepage` against `/backend/database/003_site_homepage_settings.sql`.
+ * Persistence:
+ *  Published and draft configurations are stored in MySQL through the authenticated PHP API.
+ *  Local draft preview is retained only in development mode.
  */
 
 import { Store } from './storage.js';
@@ -127,7 +126,7 @@ function clearDraftPreview() {
 
 export function renderHomepageAdminStudio(el, { openHeroActions } = {}) {
   const published = Store.getHomepageConfig();
-  const savedDraft = readDraftPreview();
+  const savedDraft = import.meta.env?.DEV ? readDraftPreview() : null;
   const state = {
     draft: structuredClone(savedDraft || published),
     baselineJson: JSON.stringify(published),
@@ -684,23 +683,32 @@ export function renderHomepageAdminStudio(el, { openHeroActions } = {}) {
     );
 
     // Draft / Publish / Reset
-    el.querySelector('#hpa-save-draft')?.addEventListener('click', () => {
+    el.querySelector('#hpa-save-draft')?.addEventListener('click', async () => {
       const clean = sanitizeBeforeSave(state.draft);
-      writeDraftPreview(clean);
+      const result = await Store.saveHomepageDraftConfig(clean);
+      if (!result.ok) {
+        showToast(result.message || 'ذخیره پیش‌نویس صفحه اصلی ناموفق بود.', 'error');
+        return;
+      }
+      if (import.meta.env?.DEV) writeDraftPreview(clean);
       state.draft = structuredClone(clean);
       state.hasDraft = true;
-      showToast('پیش‌نویس در مرورگر ذخیره شد (بدون تغییر صفحه اصلی).', 'info');
+      showToast('پیش‌نویس در پایگاه‌داده ذخیره شد؛ صفحه عمومی تغییری نکرد.', 'success');
       render();
     });
 
-    el.querySelector('#hpa-publish')?.addEventListener('click', () => {
+    el.querySelector('#hpa-publish')?.addEventListener('click', async () => {
       const clean = sanitizeBeforeSave(state.draft);
-      Store.setHomepageConfig(clean);
+      const result = await Store.setHomepageConfig(clean);
+      if (!result.ok) {
+        showToast(result.message || 'انتشار صفحه اصلی ناموفق بود.', 'error');
+        return;
+      }
       clearDraftPreview();
       state.draft = structuredClone(clean);
       state.baselineJson = JSON.stringify(clean);
       state.hasDraft = false;
-      showToast('تغییرات صفحه اصلی در پیش‌نمایش فعلی منتشر شد.', 'success');
+      showToast('نسخه جدید صفحه اصلی در پایگاه‌داده منتشر شد.', 'success');
       render();
     });
 

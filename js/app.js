@@ -78,6 +78,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const page = document.body.dataset.page || '';
 
   if (page !== 'admin') {
+    // Hydrate server-authoritative site configuration before rendering shell, SEO or page content.
+    try {
+      await Promise.all([Store.loadSiteSettingsFromServer(), Store.loadHomepageFromServer()]);
+    } catch {
+      // Store keeps safe defaults and reports unavailable status.
+    }
     // Hydrate the in-memory catalog from PHP/MySQL before any page reads products/categories.
     try {
       await Store.loadCatalogFromServer();
