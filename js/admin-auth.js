@@ -121,7 +121,11 @@ function showOtp(root, mobile, mountAdmin, error = '') {
 }
 
 async function showDashboard(root, mountAdmin) {
-  const catalogResult = await Store.loadCatalogFromServer();
+  const [catalogResult, siteResult, homepageResult] = await Promise.all([
+    Store.loadCatalogFromServer(),
+    Store.loadSiteSettingsFromServer({ admin: true }),
+    Store.loadHomepageFromServer({ admin: true })
+  ]);
   mountAdmin();
 
   if (!catalogResult.ok && ['unavailable', 'preview'].includes(catalogResult.status)) {
