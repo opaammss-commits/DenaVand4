@@ -13,9 +13,10 @@ $pdo=new PDO(
 );
 $repo=new SiteSettingsRepository($pdo);
 try{
-    $site=['brandName'=>'DENAVAND','footer'=>['description'=>'متن آزمایشی'],'navigation'=>[['label'=>'فروشگاه','href'=>'/pages/shop.html']]];
+    $site=['brandName'=>'DENAVAND','footer'=>['description'=>'متن آزمایشی'],'navigation'=>[['label'=>'فروشگاه','href'=>'/pages/shop.html']],'internalSecret'=>'must-not-be-public'];
     $saved=$repo->saveSiteSettings($site,1);
-    if(($saved['brandName']??'')!=='DENAVAND'||($repo->getPublicSiteSettings()['brandName']??'')!=='DENAVAND'){
+    $publicSite=$repo->getPublicSiteSettings();
+    if(($saved['brandName']??'')!=='DENAVAND'||($publicSite['brandName']??'')!=='DENAVAND'||isset($publicSite['internalSecret'])){
         throw new RuntimeException('Site settings were not persisted and returned.');
     }
 
