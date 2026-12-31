@@ -174,8 +174,21 @@ final class FileVaultService
             throw new RuntimeException('مسیر ذخیره‌سازی امن فایل پیکربندی نشده است.', 503);
         }
 
-        $stmt = $this->pdo->prepare('SELECT * FROM integration_files WHERE file_uid = :uid LIMIT 1');
-        $stmt->execute([':uid' => $cleanUid]);
+        // File UIDs are unguessable, but are not authorization. A device may only
+        // download files that were uploaded by that same device.
+        if ($deviceId !== null) {
+            $stmt = $this->pdo->prepare(
+                'SELECT * FROM integration_files WHERE file_uid = :uid AND device_id = :device_id AND is_private = 1 LIMIT 1'
+            );
+            $stmt->execute([':uid' => $cleanUid, ':device_id' => $deviceId]);
+        } elseif ($userId !== null) {
+            $stmt = $this->pdo->prepare(
+                'SELECT * FROM integration_files WHERE file_uid = :uid AND uploaded_by_user_id = :user_id AND is_private = 1 LIMIT 1'
+            );
+            $stmt->execute([':uid' => $cleanUid, ':user_id' => $userId]);
+        } else {
+            throw new RuntimeException('دسترسی به فایل احراز هویت نشده است.', 403);
+        }
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$row) {
