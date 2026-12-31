@@ -7,9 +7,11 @@ use Denavand\Auth\AuthMiddleware;
 use Denavand\Auth\AuthService;
 use Denavand\Auth\DisabledSmsProvider;
 use Denavand\Auth\JsonHttpSmsProvider;
+use Denavand\Auth\OwnerBootstrapService;
 use Denavand\Config;
 use Denavand\Database;
 use Denavand\Http\AuthController;
+use Denavand\Http\OwnerBootstrapController;
 use Denavand\Http\Router;
 
 $config = Config::load();
