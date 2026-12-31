@@ -13,7 +13,7 @@ Unknown, inactive, and non-customer numbers receive the same outward OTP-request
 
 ## Database
 
-For an existing installation, back up the database and apply `backend/database/001_customer_sms_login.sql` once. It only adds `customer_login` to the existing OTP-purpose ENUM and does not delete or rewrite user/session data. Fresh installations already include this purpose in `000_core_identity.sql`.
+For an existing installation, back up the database and apply `backend/database/005_customer_sms_login.sql` once. It only adds `customer_login` to the existing OTP-purpose ENUM and does not delete or rewrite user/session data. Fresh installations already include this purpose in `000_core_identity.sql`.
 
 ## SMS provider
 
