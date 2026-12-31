@@ -101,10 +101,33 @@ final class AuthService
         }
     }
 
+    public function completeCustomerLogin(string $mobile, string $otp, ?string $ip, ?string $agent): array
+    {
+        $mobile = self::normalizeMobile($mobile);
+        $this->pdo->beginTransaction();
+        try {
+            $stmt = $this->pdo->prepare("SELECT * FROM users WHERE mobile = ? AND is_active = 1 LIMIT 1 FOR UPDATE");
+            $stmt->execute([$mobile]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$user || (string)$user['role'] !== 'customer') {
+                throw new RuntimeException('درخواست ورود مشتری معتبر نیست.', 401);
+            }
+            $this->consumeOtp($mobile, 'customer_login', $otp);
+            $session = $this->createSession((int)$user['id'], $ip, $agent, true);
+            $this->markLogin((int)$user['id']);
+            $this->audit((int)$user['id'], 'customer_login_sms_verified', $ip);
+            $this->pdo->commit();
+            return ['user' => $this->publicUser($user), 'sessionToken' => $session, 'verifiedBySms' => true];
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $e;
+        }
+    }
+
     public function requestOtp(string $mobile, string $purpose, ?string $ip, ?int $userId = null): void
     {
         $mobile = self::normalizeMobile($mobile);
-        if (!in_array($purpose, ['register', 'password_reset', 'admin_login'], true)) {
+        if (!in_array($purpose, ['register', 'password_reset', 'admin_login', 'customer_login'], true)) {
             throw new RuntimeException('درخواست پیامک معتبر نیست.', 422);
         }
         if ($purpose === 'register' && $this->userExists($mobile)) {
@@ -116,6 +139,15 @@ final class AuthService
         }
         if ($purpose === 'admin_login' && !$this->userExists($mobile)) {
             throw new RuntimeException('درخواست ورود مدیر معتبر نیست.', 401);
+        }
+        if ($purpose === 'customer_login') {
+            $stmt = $this->pdo->prepare("SELECT id,role,is_active FROM users WHERE mobile=? LIMIT 1");
+            $stmt->execute([$mobile]);
+            $u = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$u || !(int)$u['is_active'] || (string)$u['role'] !== 'customer') {
+                throw new RuntimeException('برای این شماره حساب مشتری فعالی یافت نشد.', 401);
+            }
+            $userId = (int)$u['id'];
         }
         if ($purpose === 'admin_login') {
             $stmt = $this->pdo->prepare("SELECT id,role,is_active FROM users WHERE mobile=? LIMIT 1");
