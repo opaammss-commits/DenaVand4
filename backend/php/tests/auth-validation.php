@@ -43,7 +43,7 @@ if (($payload['sending_type'] ?? null) !== 'pattern'
 }
 
 try {
-    \\Denavand\\Auth\\IppanelPatternSmsProvider::buildPayload(
+    \Denavand\Auth\IppanelPatternSmsProvider::buildPayload(
         '09121234567',
         'کد تأیید دِناوند: 123 — اعتبار: پنج دقیقه',
         '+983000505',
