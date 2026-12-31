@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Denavand\\Auth;
+namespace Denavand\Auth;
 
 use PDO;
 use RuntimeException;
@@ -20,7 +20,7 @@ final class OwnerBootstrapService
             throw new RuntimeException('درخواست راه‌اندازی معتبر نیست.', 403);
         }
         $mobile = AuthService::normalizeMobile($mobile);
-        if (strlen($password) < 12 || strlen($password) > 128 || !preg_match('/[A-Za-z\\x{0600}-\\x{06FF}]/u', $password) || !preg_match('/[0-9]/', $password)) {
+        if (strlen($password) < 12 || strlen($password) > 128 || !preg_match('/[A-Za-z\x{0600}-\x{06FF}]/u', $password) || !preg_match('/[0-9]/', $password)) {
             throw new RuntimeException('رمز عبور باید حداقل ۱۲ نویسه و ترکیبی از حروف و عدد باشد.', 422);
         }
         $lock = $this->pdo->query("SELECT GET_LOCK('denavand_owner_bootstrap_v1', 10)")->fetchColumn();
