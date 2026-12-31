@@ -58,7 +58,7 @@ final class AuthService
         }
     }
 
-    /** Customer login creates a session immediately; admin login always requires SMS OTP. */
+    /** Admin password login starts mandatory SMS 2FA; customer login is handled only by customer_login OTP. */
     public function login(string $mobile, string $password, ?string $ip, ?string $agent): array
     {
         $mobile = self::normalizeMobile($mobile);
