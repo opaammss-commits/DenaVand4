@@ -300,11 +300,12 @@ function sanitizePublicUserSummary(raw) {
  * Sends { mobile, password, otpCode? }. Password hashing, OTP verification, and uniqueness
  * checks occur exclusively on the backend server.
  */
-export async function registerWithMobilePassword({ mobile, password, otpCode = '' }) {
+export async function registerWithMobilePassword({ mobile, password, otpCode = '', displayName = '' }) {
   const normalizedMobile = normalizeIranMobile(mobile);
   const payload = {
     mobile: normalizedMobile,
-    password: String(password ?? '')
+    password: String(password ?? ''),
+    displayName: String(displayName ?? '').trim().slice(0, 120)
   };
   const cleanOtp = normalizeOtpCode(otpCode);
   if (cleanOtp) payload.otpCode = cleanOtp;
