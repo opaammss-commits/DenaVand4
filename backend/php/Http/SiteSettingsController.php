@@ -15,13 +15,13 @@ final class SiteSettingsController
 
     public function publicSite(): void
     {
-        Router::json(200,['ok'=>true,'settings'=>$this->settings->getAdminSiteSettings()]);
+        Router::json(200,['ok'=>true,'settings'=>$this->settings->getPublicSiteSettings()]);
     }
 
     public function adminSite(): void
     {
         $this->auth->requireAdminPermission('site.settings.manage');
-        Router::json(200,['ok'=>true,'settings'=>$this->settings->getPublicSiteSettings()]);
+        Router::json(200,['ok'=>true,'settings'=>$this->settings->getAdminSiteSettings()]);
     }
 
     public function saveSite(): void
