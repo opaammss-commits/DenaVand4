@@ -66,6 +66,16 @@ if ($service->authenticate($registered['sessionToken']) !== null) {
     throw new RuntimeException('Revoked customer session remained valid.');
 }
 
+// Customers can sign in with an SMS challenge; no password-only session is issued.
+$service->requestOtp('09121234567', 'customer_login', '127.0.0.1');
+$customerLogin = $service->completeCustomerLogin('09121234567', $sms->code(), '127.0.0.1', 'CI');
+$customerSession = $service->authenticate($customerLogin['sessionToken']);
+if (empty($customerLogin['verifiedBySms']) || ($customerLogin['user']['role'] ?? '') !== 'customer'
+    || !$customerSession || ($customerSession['authLevel'] ?? '') !== 'sms_2fa') {
+    throw new RuntimeException('Customer SMS login/session assurance test failed.');
+}
+$service->logout($customerLogin['sessionToken']);
+
 $roles = ['owner', 'customer_support', 'order_manager'];
 foreach ($roles as $index => $role) {
     $mobile = '0913000000' . ($index + 1);
