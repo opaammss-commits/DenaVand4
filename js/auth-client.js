@@ -53,6 +53,24 @@ function emitAuthChange() {
   }));
 }
 
+/**
+ * Restore an HttpOnly server session after a page reload. No token is read or stored by JS.
+ */
+export async function restoreServerSession() {
+  const result = await safeApiRequest(AUTH_ENDPOINTS.session, { method: 'GET' });
+  if (result.ok && result.data?.authenticated === true && result.data?.user) {
+    inMemorySession = {
+      authenticated: true,
+      user: sanitizePublicUserSummary(result.data.user),
+      verifiedByServer: result.data?.verifiedByServer === true
+    };
+  } else {
+    inMemorySession = { authenticated: false, user: null, verifiedByServer: false };
+  }
+  emitAuthChange();
+  return result;
+}
+
 export function getAuthSession() {
   return {
     authenticated: inMemorySession.authenticated && inMemorySession.verifiedByServer,
@@ -355,6 +373,16 @@ export async function loginWithMobilePassword({ mobile, password }) {
     emitAuthChange();
   }
 
+  if (result.data?.requiresSmsOtp === true) {
+    return {
+      ok: true,
+      status: result.status,
+      requiresSmsOtp: true,
+      mobile: normalizedMobile,
+      message: 'کد تأیید دومرحله‌ای به شماره مدیر ارسال شد.'
+    };
+  }
+
   return {
     ok: true,
     status: result.status,
@@ -372,12 +400,14 @@ export async function logoutSession() {
     method: 'POST'
   });
 
-  inMemorySession = {
-    authenticated: false,
-    user: null,
-    verifiedByServer: false
-  };
-  emitAuthChange();
+  if (result.ok) {
+    inMemorySession = {
+      authenticated: false,
+      user: null,
+      verifiedByServer: false
+    };
+    emitAuthChange();
+  }
 
   return result;
 }
@@ -462,11 +492,21 @@ export async function verifyPhoneOtp(mobile, code, { purpose = 'register' } = {}
       message: 'شماره موبایل و کد تأیید پیامکی الزامی است.'
     };
   }
-  const safePurpose = purpose === 'reset_password' ? 'reset_password' : 'register';
-  return safeApiRequest(AUTH_ENDPOINTS.smsVerifyOtp, {
+  const safePurpose = ['reset_password', 'admin_login'].includes(purpose) ? purpose : 'register';
+  const result = await safeApiRequest(AUTH_ENDPOINTS.smsVerifyOtp, {
     method: 'POST',
     body: JSON.stringify({ mobile: cleanMobile, code: cleanCode, purpose: safePurpose })
   });
+
+  if (safePurpose === 'admin_login' && result.ok && result.data?.authenticated === true && result.data?.user) {
+    inMemorySession = {
+      authenticated: true,
+      user: sanitizePublicUserSummary(result.data.user),
+      verifiedByServer: result.data.verifiedBySms === true
+    };
+    emitAuthChange();
+  }
+  return result;
 }
 
 /**

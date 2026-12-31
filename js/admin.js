@@ -3,6 +3,7 @@
  * SaaS-style layout, clearly labeled demo data, real localStorage CRUD ready for PHP/MySQL.
  */
 
+import { guardAdminAccess } from './admin-auth.js';
 import { Store } from './storage.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
 import { ICONS } from './icons.js';
@@ -2638,4 +2639,4 @@ function renderTrustModalSection(el) {
   });
 }
 
-document.addEventListener('DOMContentLoaded', mountAdmin);
+document.addEventListener('DOMContentLoaded', () => guardAdminAccess(mountAdmin));

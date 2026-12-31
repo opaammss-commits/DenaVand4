@@ -7,6 +7,7 @@ on:
       - "backend/php/**"
       - "backend/database/**"
       - "config.example.php"
+      - "js/owner-bootstrap.js"
       - ".github/workflows/php-backend.yml"
   pull_request:
     paths:
@@ -18,15 +19,38 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: php-backend-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  php-lint:
+  php-lint-and-auth-tests:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: denavand_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_NAME: denavand_test
+      DB_USER: root
+      DB_PASSWORD: root
     steps:
       - uses: actions/checkout@v4
       - name: Set up PHP 8.2
         uses: shivammathur/setup-php@v2
         with:
           php-version: "8.2"
+          extensions: pdo_mysql
           coverage: none
       - name: Lint all PHP files
         shell: bash
@@ -36,3 +60,18 @@ jobs:
             php -l "$file"
           done
           php -l config.example.php
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check authentication JavaScript syntax
+        run: |
+          node --check js/auth-client.js
+          node --check js/admin-auth.js
+          node --check js/admin.js
+          node --check js/owner-bootstrap.js
+      - name: Run pure authentication validation tests
+        run: php backend/php/tests/auth-validation.php
+      - name: Apply core identity schema
+        run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/000_core_identity.sql
+      - name: Run MySQL authentication integration tests
+        run: php backend/php/tests/auth-mysql-integration.php

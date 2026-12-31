@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
   token_hash CHAR(64) NOT NULL,
   ip_address VARCHAR(45) NULL,
   user_agent VARCHAR(255) NULL,
+  auth_level ENUM('password','sms_2fa') NOT NULL DEFAULT 'password',
   expires_at DATETIME NOT NULL,
   last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   revoked_at DATETIME NULL,
