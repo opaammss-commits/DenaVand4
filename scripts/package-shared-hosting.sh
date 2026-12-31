@@ -49,7 +49,7 @@ header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
 
 $privateRoot = dirname(__DIR__, 2) . '/private_backend/php';
 try {
-    require_once $privateRoot . '/bootstrap.php';
+    $kernel = require $privateRoot . '/bootstrap.php';
     $kernel['router']->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');
 } catch (Throwable) {
     if (is_file($privateRoot . '/autoload.php')) {
