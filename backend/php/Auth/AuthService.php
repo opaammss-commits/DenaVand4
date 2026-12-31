@@ -75,9 +75,7 @@ final class AuthService
             $this->audit((int) $user['id'], 'admin_sms_challenge_issued', $ip);
             return ['requiresSmsOtp' => true, 'mobile' => $mobile];
         }
-        $session = $this->createSession((int) $user['id'], $ip, $agent);
-        $this->markLogin((int) $user['id']);
-        return ['requiresSmsOtp' => false, 'user' => $this->publicUser($user), 'sessionToken' => $session];
+        throw new RuntimeException('ورود مشتری فقط از طریق کد یک‌بارمصرف پیامکی انجام می‌شود.', 403);
     }
 
     public function completeAdminLogin(string $mobile, string $otp, ?string $ip, ?string $agent): array
