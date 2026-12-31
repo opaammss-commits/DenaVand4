@@ -24,6 +24,15 @@ final class SiteSettingsRepository
         return array_intersect_key($value,array_flip($allowed));
     }
 
+    public function getAdminSiteSettings(): ?array
+    {
+        $stmt=$this->pdo->query('SELECT settings_json FROM site_settings WHERE id=1 LIMIT 1');
+        $row=$stmt->fetch(PDO::FETCH_ASSOC);
+        if(!$row)return null;
+        $value=json_decode((string)$row['settings_json'],true);
+        return is_array($value)?$value:null;
+    }
+
     public function saveSiteSettings(array $settings,int $actorUserId): array
     {
         $json=$this->encodePayload($settings,131072);
