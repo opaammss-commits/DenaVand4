@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Denavand\Auth;
 
+use JsonException;
 use RuntimeException;
 
 final class IppanelPatternSmsProvider implements SmsProviderInterface
@@ -14,35 +15,24 @@ final class IppanelPatternSmsProvider implements SmsProviderInterface
         private string $sender,
         private string $patternCode
     ) {
-        if (trim($this->apiKey) === '') {
-            throw new RuntimeException('IPPanel API key is not configured.');
-        }
-        if (!preg_match('/^\+[1-9][0-9]{7,14}$/', $this->sender)) {
-            throw new RuntimeException('IPPanel sender must be an assigned E.164 number.');
-        }
-        if (!preg_match('/^[A-Za-z0-9_-]{6,100}$/', $this->patternCode)) {
-            throw new RuntimeException('IPPanel approved pattern code is invalid.');
+        if (trim($this->apiKey) === '' || !preg_match('/^\+[1-9][0-9]{7,14}$/', $this->sender)
+            || !preg_match('/^[A-Za-z0-9_-]{6,100}$/', $this->patternCode)) {
+            throw new RuntimeException('IPPanel credentials, assigned sender, or approved pattern code are invalid.');
         }
     }
 
-    public function send(string $mobile, string $message, array $templateParams = []): void
+    public function send(string $mobile, string $message): void
     {
         if (!function_exists('curl_init')) {
             throw new RuntimeException('PHP cURL extension is required for IPPanel SMS delivery.');
         }
-        $recipient = self::toE164($mobile);
-        $code = $templateParams['code'] ?? null;
-        if (!is_string($code) || !preg_match('/^[0-9]{6}$/', $code)) {
-            throw new RuntimeException('IPPanel OTP pattern requires a six-digit code parameter.');
-        }
 
-        $body = json_encode([
-            'sending_type' => 'pattern',
-            'from_number' => $this->sender,
-            'code' => $this->patternCode,
-            'recipients' => [$recipient],
-            'params' => ['code' => $code],
-        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $payload = self::buildPayload($mobile, $message, $this->sender, $this->patternCode);
+        try {
+            $body = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            throw new RuntimeException('Could not encode IPPanel request.', 0, $e);
+        }
 
         $ch = curl_init(self::ENDPOINT);
         if ($ch === false) {
@@ -62,39 +52,45 @@ final class IppanelPatternSmsProvider implements SmsProviderInterface
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
         ]);
+
         $response = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
         if (!is_string($response) || $status < 200 || $status >= 300) {
-            throw new RuntimeException('IPPanel SMS request failed with HTTP status ' . $status . '.');
+            throw new RuntimeException('IPPanel SMS delivery request failed (HTTP ' . $status . ').');
         }
         try {
             $decoded = json_decode($response, true, 512, JSON_THROW_ON_ERROR);
-        } catch (\JsonException $e) {
+        } catch (JsonException $e) {
             throw new RuntimeException('IPPanel returned an invalid response.', 0, $e);
         }
-        if (!is_array($decoded)
-            || ($decoded['meta']['status'] ?? false) !== true
-            || empty($decoded['data']['message_outbox_ids'])
-        ) {
-            throw new RuntimeException('IPPanel did not confirm SMS delivery request acceptance.');
+        if (!is_array($decoded) || ($decoded['meta']['status'] ?? false) !== true
+            || empty($decoded['data']['message_outbox_ids'])) {
+            throw new RuntimeException('IPPanel did not confirm SMS acceptance.');
         }
     }
 
-    private static function toE164(string $mobile): string
+    /** @return array<string,mixed> */
+    public static function buildPayload(string $mobile, string $message, string $sender, string $patternCode): array
     {
-        $mobile = preg_replace('/[\\s\\-()]+/', '', trim($mobile)) ?? '';
-        if (str_starts_with($mobile, '+98')) {
-            $mobile = '0' . substr($mobile, 3);
-        } elseif (str_starts_with($mobile, '0098')) {
-            $mobile = '0' . substr($mobile, 4);
-        } elseif (str_starts_with($mobile, '98')) {
-            $mobile = '0' . substr($mobile, 2);
-        }
         if (!preg_match('/^09[0-9]{9}$/', $mobile)) {
-            throw new RuntimeException('IPPanel recipient mobile number is invalid.');
+            throw new RuntimeException('Recipient mobile number is invalid.');
         }
-        return '+98' . substr($mobile, 1);
+        if (!preg_match('/(?:^|\D)([0-9]{6})(?:\D|$)/', $message, $matches)) {
+            throw new RuntimeException('Generated OTP message does not contain a six-digit code.');
+        }
+        if (!preg_match('/^\+[1-9][0-9]{7,14}$/', $sender)
+            || !preg_match('/^[A-Za-z0-9_-]{6,100}$/', $patternCode)) {
+            throw new RuntimeException('IPPanel sender or pattern code is invalid.');
+        }
+
+        return [
+            'sending_type' => 'pattern',
+            'from_number' => $sender,
+            'code' => $patternCode,
+            'recipients' => ['+98' . substr($mobile, 1)],
+            'params' => ['code' => $matches[1]],
+        ];
     }
 }
