@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Denavand\Http;
 
 use Denavand\Auth\AuthService;
-use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
@@ -42,6 +41,10 @@ final class AuthController
         try {
             $purpose = (string)($b['purpose'] ?? 'register');
             $purpose = $purpose === 'reset_password' ? 'password_reset' : $purpose;
+            // Admin OTP challenges may only be issued after successful password verification in login().
+            if ($purpose === 'admin_login') {
+                throw new RuntimeException('برای دریافت کد ورود مدیر، ابتدا باید رمز عبور را تأیید کنید.', 403);
+            }
             $this->auth->requestOtp((string)($b['mobile'] ?? ''), $purpose, $this->ip());
             Router::json(200, ['ok' => true, 'message' => 'کد تأیید ارسال شد.']);
         } catch (Throwable $e) { $this->fail($e); }

@@ -74,6 +74,8 @@ jobs:
           node --check js/account-page.js
       - name: Run pure authentication validation tests
         run: php backend/php/tests/auth-validation.php
+      - name: Run IPPanel pattern payload tests
+        run: php backend/php/tests/ippanel-pattern-sms.php
       - name: Apply core identity schema
         run: mysql -h 127.0.0.1 -uroot -proot denavand_test < backend/database/000_core_identity.sql
       - name: Apply customer SMS login migration
